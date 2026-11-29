@@ -832,5 +832,38 @@ static void capture_screen(const GameState *base, const char *first_file)
     /* 生境样张：8 种大环境并排，核对"每个阶段站在什么地上" */
     ui_debug_capture_habitats("shot_11_habitats.png");
 
-    TraceLog(LOG_INFO, "shot capture done: 43 frames");
+    /* v28 环境天气样张：此前 26 类危机里 20 类共用一层"气泡微光"，11 个正面事件
+     * （热泉 / 长夏 / 寒流 / 孢子云 / 氧气 / 养分上涌 / 矿质雨 / 暖流 / 基因潮 /
+     * 恒星风 / 静水期 / 季节更替）干脆没有天气层，静水期与季节更替还被写成"丰饶期"。
+     * 这 12 张覆盖 8 个危机族与 4 个正面族，回归时比的是"形体"，不是比颜色。 */
+    {
+        static const struct { int env; const char *file; } k_wx[] = {
+            { ENV_UV_BURST,             "shot_12a_uv_burst.png" },
+            { ENV_METHANE_BURST,        "shot_12b_methane.png" },
+            { ENV_ICE_STORM,            "shot_12c_ice_storm.png" },
+            { ENV_ORBITAL_DUST,         "shot_12d_orbital_dust.png" },
+            { ENV_NUTRIENT_LOCKDOWN,    "shot_12e_lockdown.png" },
+            { ENV_SUPERVOLCANO,         "shot_12f_supervolcano.png" },
+            { ENV_ACID_RAIN,            "shot_12g_acid_rain.png" },
+            { ENV_SOLAR_STORM,          "shot_12h_solar_storm.png" },
+            { ENV_MINERAL_RAIN,         "shot_12i_mineral_rain.png" },
+            { ENV_GENE_FLOW,            "shot_12j_gene_flow.png" },
+            { ENV_STELLAR_WIND,         "shot_12k_stellar_wind.png" },
+            { ENV_SEASONAL_TURN,        "shot_12l_seasonal.png" },
+        };
+        for (int i = 0; i < (int)(sizeof(k_wx) / sizeof(k_wx[0])); ++i) {
+            fill_demo_late(&game);
+            game.phase = PHASE_RUNNING;
+            game.run.current_environment_id = k_wx[i].env;
+            game.run.environment_time_left = 26.0;
+            game.run.event_interval_left = 0.0;
+            game.run.next_environment_id = -1;
+            game.run.crisis_start_population = game.run.active_species[0].population;
+            game.run.crisis_min_population = game.run.active_species[0].population * 0.92;
+            ui_debug_force(UI_SCREEN_MAIN, UI_OVL_NONE);
+            ui_debug_capture(&game, k_wx[i].file);
+        }
+    }
+
+    TraceLog(LOG_INFO, "shot capture done: 55 frames");
 }

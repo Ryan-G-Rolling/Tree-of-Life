@@ -162,6 +162,15 @@ int ua_environment_trait(int environment_id);
    不参与任何伤害计算。 */
 bool ua_environment_is_crisis(int environment_id);
 
+/* 常态事件（0 常态海洋 / 37 静水期 / 38 季节更替）：既不掉人口，也**不给任何加成**。
+ * 界面用它区分"丰饶期"与"常态期"两个 chip，并给常态配更低饱和的天气层。
+ *
+ * 规则层把 neutral 收在 k_environments[] 里且没有对外 getter，这里按 id 镜像一份：
+ * 只影响两个字的文案和一层光的强弱，不影响任何数值。B 若新增常态事件，同步这一行即可。
+ * 注意不能用"trait == NONE && difficulty == 0"来推断 —— 养分上涌 / 矿质雨也是这个组合，
+ * 但它们会乘 1.10 的产出，属于丰饶期。 */
+bool ua_environment_is_neutral(int environment_id);
+
 /* 环境总数（含常态与正面事件，v27 起 39）。遍历一律用它，不要再用
  * MAX_ENVIRONMENTS —— 后者是结构上限（40），多出来的那一格没有名字。 */
 int ua_environment_count(void);

@@ -620,6 +620,14 @@ bool ua_environment_is_crisis(int environment_id)
     return environment_is_crisis(environment_id);
 }
 
+bool ua_environment_is_neutral(int environment_id)
+{
+    /* 与 environment.c 的 neutral 标志同口径：常态海洋 + v27 的两个常态事件。 */
+    return environment_id == ENV_NORMAL_OCEAN ||
+           environment_id == ENV_STILL_WATER ||
+           environment_id == ENV_SEASONAL_TURN;
+}
+
 int ua_environment_count(void)
 {
     return ENV_COUNT;

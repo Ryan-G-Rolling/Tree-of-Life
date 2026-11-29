@@ -2331,7 +2331,12 @@ static void draw_env_banner(const GameState *game)
             snprintf(chip_txt, sizeof(chip_txt), "危机中 · 存活线 %d%%", line);
         }
     } else {
-        snprintf(chip_txt, sizeof(chip_txt), "%s", in_event ? "丰饶期" : "稳定期");
+        /* 事件期只有三种：危机 / 丰饶 / 常态。
+         * 以前一律写 "丰饶期"，于是 v27 的静水期与季节更替也被说成有加成 —— 它们 neutral，
+         * 产出倍率恰好 1.00，玩家照这个提示去投资源会以为算错了。 */
+        const char *phase = "稳定期";
+        if (in_event) phase = ua_environment_is_neutral(env) ? "常态期" : "丰饶期";
+        snprintf(chip_txt, sizeof(chip_txt), "%s", phase);
     }
     const char *chip = chip_txt;
     float cw = ui_text_w(chip, F_CAPTION) + 14.0f;
@@ -2386,6 +2391,10 @@ static void draw_pop_arc(Vector2 c, float r, float t, Color col)
     DrawRing(c, r + 3.5f, r + 4.0f, -90.0f, -90.0f + 360.0f * t, 96, Fade(COL_TEXT, 0.15f));
 }
 
+/* 天气徽与环境配色的实现在环境天气层（文件后半段），这里先声明：展台标题行要用它们。 */
+static Color crisis_tint(int env);
+static void env_emblem(int env, Vector2 c, float r, Color col, float t);
+
 static void draw_stage(const GameState *game)
 {
     UIState *S = &g_ui;
@@ -2420,6 +2429,22 @@ static void draw_stage(const GameState *game)
         ui_panel(chip, 9.0f, Fade(hc, 0.12f), Fade(hc, 0.32f));
         DrawCircleV((Vector2){ chip.x + 8.0f, chip.y + 9.0f }, 2.2f, Fade(hc, 0.85f));
         ui_text(hn, chip.x + 15.0f, chip.y + 2.0f, F_CAPTION, hc);
+
+        /* 天气徽：事件期在 chip 右侧补一枚 39 选 1 的小符号。
+         * 之前展台只有"生境"一个维度，环境事件只体现为横幅上一行字和一层颜色，
+         * 紫外线和辐射尘暴、寒流和冰暴在展台里读起来是一样的。
+         * 符号用事件自己的颜色（crisis_tint），正面事件同族但提亮一档。 */
+        double rem = 0.0, tot = 1.0;
+        bool in_event = false;
+        ua_environment_timer(game, &rem, &tot, &in_event);
+        int envx = game->run.current_environment_id;
+        if (in_event && envx > ENV_NORMAL_OCEAN && envx < ENV_COUNT) {
+            Color ec = crisis_tint(envx);
+            Vector2 pc = { chip.x + chip.width + 15.0f, chip.y + 9.0f };
+            DrawCircleV(pc, 10.0f, Fade(COL_BG_DEEP, 0.55f));
+            DrawRing(pc, 9.4f, 10.0f, 0.0f, 360.0f, 24, Fade(ec, 0.30f));
+            env_emblem(envx, pc, 6.2f, Fade(ec, 0.92f), S->time);
+        }
     }
     char lab[32];
     snprintf(lab, sizeof(lab), "样本 %02d · 40×", game->run.active_species[0].species_id + 1);
@@ -2749,16 +2774,32 @@ static void info_content_next(const GameState *game, Rectangle r)
     (void)etot;
     char tbuf[32];
     ui_fmt_time(erem, tbuf, (int)sizeof(tbuf));
-    DrawCircleV((Vector2){ x + 3.0f, y + 7.0f }, 3.0f, in_event ? COL_BAD : COL_DIM);
-    if (in_event) {
-        char line[200];
-        snprintf(line, sizeof(line), "%s 还有 %s 结束，低适应物种会掉种群",
-                 ua_environment_name(game->run.current_environment_id), tbuf);
-        ui_text(line, x + 14.0f, y, F_CAPTION, COL_DIM);
-    } else {
-        char line[200];
-        snprintf(line, sizeof(line), "常态海洋，%s 后发生下一次扰动", tbuf);
-        ui_text(line, x + 14.0f, y, F_CAPTION, COL_DIM);
+    /* 三态：危机（掉种群）/ 正面事件（给加成）/ 常态（不说明效果）。
+     * 早先只分「有事件 / 没事件」，于是热泉、基因潮这些 damage=0 的奖励事件
+     * 也被写成"低适应物种会掉种群"，和实际规则正好相反。 */
+    {
+        int envx = game->run.current_environment_id;
+        bool ecrisis = ua_environment_is_crisis(envx);
+        bool eneutral = ua_environment_is_neutral(envx);
+        Color dot = !in_event ? COL_DIM : (ecrisis ? COL_BAD : (eneutral ? COL_DIM : COL_GOOD));
+        DrawCircleV((Vector2){ x + 3.0f, y + 7.0f }, 3.0f, dot);
+        if (in_event) {
+            char line[200];
+            if (ecrisis)
+                snprintf(line, sizeof(line), "%s 还有 %s 结束，低适应物种会掉种群",
+                         ua_environment_name(envx), tbuf);
+            else if (eneutral)
+                snprintf(line, sizeof(line), "%s 还有 %s 结束，环境暂不施压",
+                         ua_environment_name(envx), tbuf);
+            else
+                snprintf(line, sizeof(line), "%s 还有 %s 结束，适应者可获加成",
+                         ua_environment_name(envx), tbuf);
+            ui_text(line, x + 14.0f, y, F_CAPTION, COL_DIM);
+        } else {
+            char line[200];
+            snprintf(line, sizeof(line), "常态海洋，%s 后发生下一次扰动", tbuf);
+            ui_text(line, x + 14.0f, y, F_CAPTION, COL_DIM);
+        }
     }
 
     y += 22.0f;
@@ -3345,8 +3386,17 @@ static void draw_ticker(const GameState *game)
         ua_environment_timer(game, &rem, &tot, &in_event);
         ui_fmt_time(rem, t, (int)sizeof(t));
         if (in_event) {
-            snprintf(msg, sizeof(msg), "环境警报：%s，剩余 %s，耐性低的物种正在掉种群",
-                     ua_environment_name(game->run.current_environment_id), t);
+            int envx = game->run.current_environment_id;
+            /* 同上：只有危机才说"掉种群"，正面事件与常态期分开写。 */
+            if (ua_environment_is_crisis(envx))
+                snprintf(msg, sizeof(msg), "环境警报：%s，剩余 %s，耐性低的物种正在掉种群",
+                         ua_environment_name(envx), t);
+            else if (ua_environment_is_neutral(envx))
+                snprintf(msg, sizeof(msg), "环境平稳：%s，剩余 %s，暂不施压",
+                         ua_environment_name(envx), t);
+            else
+                snprintf(msg, sizeof(msg), "环境利好：%s，剩余 %s，适应者获得加成",
+                         ua_environment_name(envx), t);
         } else {
             snprintf(msg, sizeof(msg), "海水平静，%s 后下一次扰动会抵达", t);
         }
@@ -3521,56 +3571,287 @@ static void build_main(UiLayout *L, const GameState *game, const UIState *S)
  * 进入危机时由 ui.c 的 crisis_watch() 置位，这里只负责画。
  * 强度包络 a: 1 → 0（约 1.9 s），抖屏在 ui.c 的最终合成里按同一包络平移整帧。 */
 
+/* ================= 危机演出 =================
+ * 进入危机时由 ui.c 的 crisis_watch() 置位，这里只负责画。
+ * 强度包络 a: 1 → 0（约 1.9 s），抖屏在 ui.c 的最终合成里按同一包络平移整帧。 */
+
+/* v28：把 39 个事件全部纳入配色。
+ * 第 16 / v27 版只给「记起来的那几类」写了颜色，剩下的落到 default(COL_BAD)：
+ *   7 养分上涌、14 酸雨沉降、15 辐射尘暴、16 海洋酸化、17 火山冬天，
+ *   以及 33–38（矿质雨 / 暖流回归 / 基因潮 / 恒星风 / 静水期 / 季节更替）。
+ * 结果是九种完全不同的天气共用同一条默认红，横幅、皿沿、边缘光全是红的。
+ * 取色口径按「压在头顶上的是什么」：热橙、冷冰蓝、辐射紫黄、毒绿红、
+ * 资源枯竭沙金、空间尘埃灰褐；正面事件用高明度同色，常态用低饱和青 / 暖灰。 */
 static Color crisis_tint(int env)
 {
     switch (env) {
-    case ENV_METEOR_IMPACT:   return (Color){ 255, 150, 74, 255 };
-    case ENV_SOLAR_FLARE:     return (Color){ 255, 236, 190, 255 };
-    case ENV_TOXIC_BLOOM:     return (Color){ 138, 214, 96, 255 };
-    case ENV_GLOBAL_WARMING:  return (Color){ 255, 122, 78, 255 };
-    case ENV_GLOBAL_COOLING:  return (Color){ 150, 205, 255, 255 };
-    case ENV_OXYGEN_RISE:     return COL_TEAL;
-    case ENV_LOW_LIGHT_PERIOD:return (Color){ 120, 130, 210, 255 };
-    /* 第 16 版补齐：雾霾是灰褐、长夏是金色、寒流是冰蓝、孢子云是黄绿，
-       否则四种危机共用一条“默认红”，画面读起来全一样 */
-    case ENV_INDUSTRIAL_SMOG: return (Color){ 156, 138, 112, 255 };
-    case ENV_LONG_SUMMER:     return (Color){ 255, 196, 120, 255 };
-    case ENV_COLD_CURRENT:    return (Color){ 150, 205, 255, 255 };
-    case ENV_SPORE_CLOUD:     return (Color){ 176, 202, 118, 255 };
-    case ENV_OXYGEN_PULSE:    return COL_TEAL;
-    /* v27：B 这一轮把危机扩到 26 类，新加的 15 类原本全落到默认红 ——
-     * 半个月里每场灾难都是一样的红闪，玩家分不出是紫外线还是永冻。
-     * 按"什么压在头上"给色：辐射紫、缺氧深蓝、资源枯竭沙金、磁暴品红。 */
-    case ENV_UV_BURST:          return (Color){ 196, 140, 255, 255 };
-    case ENV_METHANE_BURST:     return (Color){ 150, 220, 190, 255 };
-    case ENV_ICE_STORM:         return (Color){ 170, 215, 255, 255 };
+    /* ---- 热 ---- */
+    case ENV_GLOBAL_WARMING:    return (Color){ 255, 122, 78, 255 };
+    case ENV_LONG_SUMMER:       return (Color){ 255, 178, 96, 255 };
+    case ENV_METHANE_BURST:     return (Color){ 168, 226, 150, 255 };
+    case ENV_DROUGHT:           return (Color){ 232, 182, 110, 255 };
+    case ENV_SUPERVOLCANO:      return (Color){ 246, 108, 62, 255 };
+    /* ---- 冷 ---- */
+    case ENV_GLOBAL_COOLING:    return (Color){ 150, 205, 255, 255 };
+    case ENV_COLD_CURRENT:      return (Color){ 158, 212, 255, 255 };
+    case ENV_VOLCANIC_WINTER:   return (Color){ 176, 196, 226, 255 };
+    case ENV_ICE_STORM:         return (Color){ 178, 222, 255, 255 };
+    case ENV_PERMAFROST:        return (Color){ 196, 226, 255, 255 };
+    /* ---- 光与辐射 ---- */
+    case ENV_LOW_LIGHT_PERIOD:  return (Color){ 120, 130, 210, 255 };
+    case ENV_SOLAR_FLARE:       return (Color){ 255, 214, 150, 255 };   /* 8 号在规则表里是「热泉涌动」 */
+    case ENV_SOLAR_STORM:       return (Color){ 212, 176, 255, 255 };
+    case ENV_UV_BURST:          return (Color){ 186, 132, 255, 255 };
+    case ENV_RADIATION_FALLOUT: return (Color){ 206, 214, 118, 255 };
+    case ENV_GEOMAGNETIC_STORM: return (Color){ 214, 128, 198, 255 };
+    case ENV_ORBITAL_DUST:      return (Color){ 178, 168, 156, 255 };
+    case ENV_METEOR_IMPACT:     return (Color){ 255, 150, 74, 255 };
+    /* ---- 化学与生物 ---- */
+    case ENV_TOXIC_BLOOM:       return (Color){ 138, 214, 96, 255 };
+    case ENV_SPORE_CLOUD:       return (Color){ 176, 202, 118, 255 };
     case ENV_ALGAL_BLOOM_TOXIN: return (Color){ 120, 200, 130, 255 };
-    case ENV_ORBITAL_DUST:      return (Color){ 174, 164, 152, 255 };
-    /* 资源封锁三兄弟统一走琥珀：它们不掉人口，压的是产出，红色会误导 */
+    case ENV_RED_TIDE:          return (Color){ 226, 88, 96, 255 };
+    case ENV_OCEAN_ACIDIFICATION: return (Color){ 96, 198, 198, 255 };
+    case ENV_ACID_RAIN:         return (Color){ 172, 214, 96, 255 };
+    case ENV_MICROPLASTICS:     return (Color){ 186, 176, 214, 255 };
+    case ENV_INDUSTRIAL_SMOG:   return (Color){ 156, 138, 112, 255 };
+    /* ---- 资源 ---- */
     case ENV_NUTRIENT_LOCKDOWN: return (Color){ 255, 190, 110, 255 };
     case ENV_DEEP_HYPOXIA:      return (Color){ 96, 136, 206, 255 };
     case ENV_SILICATE_DEPLETION:return (Color){ 214, 188, 138, 255 };
-    case ENV_GEOMAGNETIC_STORM: return (Color){ 220, 130, 200, 255 };
-    case ENV_SUPERVOLCANO:      return (Color){ 240, 110, 70, 255 };
-    case ENV_RED_TIDE:          return (Color){ 222, 86, 108, 255 };
-    case ENV_DROUGHT:           return (Color){ 232, 182, 110, 255 };
-    case ENV_MICROPLASTICS:     return (Color){ 182, 172, 202, 255 };
-    case ENV_SOLAR_STORM:       return (Color){ 206, 172, 255, 255 };
-    case ENV_PERMAFROST:        return (Color){ 190, 220, 255, 255 };
-    default:                  return COL_BAD;
+    /* ---- 氧气 ---- */
+    case ENV_OXYGEN_RISE:
+    case ENV_OXYGEN_PULSE:      return COL_TEAL;
+    /* ---- 正面 / 常态 ---- */
+    case ENV_NUTRIENT_UPWELLING: return (Color){ 255, 206, 120, 255 };
+    case ENV_MINERAL_RAIN:       return (Color){ 214, 232, 138, 255 };
+    case ENV_WARM_CURRENT_RETURN:return (Color){ 255, 186, 128, 255 };
+    case ENV_GENE_FLOW:          return (Color){ 168, 150, 255, 255 };
+    case ENV_STELLAR_WIND:       return (Color){ 198, 226, 255, 255 };
+    case ENV_STILL_WATER:        return (Color){ 150, 214, 208, 255 };
+    case ENV_SEASONAL_TURN:      return (Color){ 236, 206, 130, 255 };
+    default:                     return COL_BAD;
     }
 }
 
-/* ============ 危机氛围层（第 16 版）============
+/* ---- 天气族 ------------------------------------------------------------
+ * 25 类危机 + 11 个正面事件 + 2 个常态，逐个手写会得到三十多段一样的"气泡"。
+ * 按「物理上是什么」归并成 8 个危机族 + 11 个正面族，族内再用 event 做微变体：
+ *   热族 变暖 / 甲烷 / 干旱 / 超级火山        冷族 变冷 / 火山冬天 / 冰暴 / 永冻
+ *   毒族 毒素 / 酸雨 / 酸化 / 藻华 / 红潮 / 微塑料
+ *   辐射族 紫外线 / 辐射尘暴 / 磁暴 / 太阳耀斑  尘埃族 陨石 / 轨道尘埃
+ *   雾霾 13 / 微光 3 / 封锁族 营养封锁 / 深海缺氧 / 硅酸盐耗尽
+ *   正面 热泉 / 长夏 / 寒流 / 孢子云 / 氧气 / 养分上涌+矿质雨 / 暖流 / 基因潮 /
+ *        恒星风 / 静水期 / 季节更替
+ * 归并只决定「画法」，颜色仍逐个事件走 crisis_tint，所以两个同族事件不会撞色。 */
+enum {
+    WXF_NONE = 0,
+    WXF_HEAT, WXF_COLD, WXF_TOXIN, WXF_RADIATION, WXF_DUST, WXF_SMOG, WXF_DIM, WXF_LOCK,
+    WXF_VENT, WXF_WARM, WXF_COLD_CALM, WXF_SPORE, WXF_OXY, WXF_UPWELL, WXF_CURRENT,
+    WXF_GENE, WXF_STELLAR, WXF_STILL, WXF_SEASON,
+    WXF_COUNT
+};
+
+static int weather_family(int env)
+{
+    switch (env) {
+    case ENV_GLOBAL_WARMING:
+    case ENV_METHANE_BURST:
+    case ENV_DROUGHT:
+    case ENV_SUPERVOLCANO:      return WXF_HEAT;
+    case ENV_GLOBAL_COOLING:
+    case ENV_VOLCANIC_WINTER:
+    case ENV_ICE_STORM:
+    case ENV_PERMAFROST:        return WXF_COLD;
+    case ENV_TOXIC_BLOOM:
+    case ENV_ACID_RAIN:
+    case ENV_OCEAN_ACIDIFICATION:
+    case ENV_ALGAL_BLOOM_TOXIN:
+    case ENV_RED_TIDE:
+    case ENV_MICROPLASTICS:     return WXF_TOXIN;
+    case ENV_UV_BURST:
+    case ENV_RADIATION_FALLOUT:
+    case ENV_GEOMAGNETIC_STORM:
+    case ENV_SOLAR_STORM:       return WXF_RADIATION;
+    case ENV_METEOR_IMPACT:
+    case ENV_ORBITAL_DUST:      return WXF_DUST;
+    case ENV_INDUSTRIAL_SMOG:   return WXF_SMOG;
+    case ENV_LOW_LIGHT_PERIOD:  return WXF_DIM;
+    case ENV_NUTRIENT_LOCKDOWN:
+    case ENV_DEEP_HYPOXIA:
+    case ENV_SILICATE_DEPLETION:return WXF_LOCK;
+    /* 以下都是 damage = 0 的正面 / 常态事件。
+       注意 ENV_SOLAR_FLARE 是 8 号，规则表里它叫「热泉涌动」而不是太阳耀斑 ——
+       真正的太阳耀斑危机是 31 号 ENV_SOLAR_STORM。枚举名是早期遗留，B 改表前不要跟着名字画。 */
+    case ENV_SOLAR_FLARE:       return WXF_VENT;
+    case ENV_LONG_SUMMER:       return WXF_WARM;
+    case ENV_COLD_CURRENT:      return WXF_COLD_CALM;
+    case ENV_SPORE_CLOUD:       return WXF_SPORE;
+    case ENV_OXYGEN_RISE:
+    case ENV_OXYGEN_PULSE:      return WXF_OXY;
+    case ENV_NUTRIENT_UPWELLING:
+    case ENV_MINERAL_RAIN:      return WXF_UPWELL;
+    case ENV_WARM_CURRENT_RETURN:return WXF_CURRENT;
+    case ENV_GENE_FLOW:         return WXF_GENE;
+    case ENV_STELLAR_WIND:      return WXF_STELLAR;
+    case ENV_STILL_WATER:       return WXF_STILL;
+    case ENV_SEASONAL_TURN:     return WXF_SEASON;
+    default:                    return WXF_NONE;
+    }
+}
+
+/* 一次天气演出的公共上下文。
+ *   st   展台外框   in  取样窗内侧（让开标题行与圆角边框，天气不糊到"生命体展台"上）
+ *   s    呼吸强度（0.72–1.0），所有 alpha 都乘它，整层天气会跟着 0.85 Hz 起伏 */
+typedef struct {
+    int env;
+    int fam;
+    Color tint;
+    float t;
+    float s;
+    Rectangle st;
+    Rectangle in;
+    Vector2 dish;
+} Wx;
+
+/* ================= 危机氛围层 =================
  * 上一版只有事件触发后 1.9 s 的爆发演出，之后十几秒画面完全静止，
- * 危机读起来像“一次性红闪”。这一版给每种危机配一层**持续天气**，各按自己的性格：
- *   全球变暖 = 热浪横纹 + 上升火星 + 暖色边光
- *   全球变冷 = 全屏飘雪 + 面板结霜 + 冷蓝边光
- *   微光期   = 光圈收拢 + 蓝紫尘埃（光合谱系被掐住）
- *   毒素爆发 = 上升气泡 + 底栖绿雾
- *   陨石撞击 = 尘幕 + 偶发火痕 + 坑口余温
- *   工业雾霾 = 横向灰褐霾带 + 煤烟颗粒
+ * 危机读起来像"一次性红闪"。这一层给每种危机配一层**持续天气**。
  * 爆发演出仍由 draw_crisis_fx 负责，两层叠加。 */
+
+static void wx_screen_tint(const Wx *w, Color col, float a)
+{
+    DrawRectangle(0, 0, UI_W, UI_H, Fade(col, a * w->s));
+}
+
+static void wx_stage_wash(const Wx *w, Color col, float a_top, float a_bot)
+{
+    DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                           Fade(col, a_top * w->s), Fade(col, a_bot * w->s));
+}
+
+/* 通用微粒：vy > 0 下沉，vy < 0 上升；drift 是横向摆动频率。
+ * 只画在取样窗内 —— 旧版有几处按整屏宽撒点，结果培养皿和商店面板被糊上一层。 */
+static void wx_motes(const Wx *w, int n, unsigned int salt, float vy, float drift,
+                     float rmin, float rmax, Color col, float a)
+{
+    for (int i = 0; i < n; ++i) {
+        unsigned int seed = (unsigned int)i * 53u + salt;
+        float speed = vy * (0.7f + 0.6f * hash01(seed + 5u));
+        float u = fmodf(hash01(seed) + w->t * speed, 1.0f);
+        if (u < 0.0f) u += 1.0f;
+        float y = (speed >= 0.0f) ? w->in.y + w->in.height * u
+                                  : w->in.y + w->in.height * (1.0f - u);
+        float x = w->in.x + 6.0f + hash01(seed + 47u) * (w->in.width - 12.0f)
+                + sinf(w->t * drift + (float)i * 1.7f) * 5.0f;
+        if (x < w->in.x + 2.0f) x = w->in.x + 2.0f;
+        if (x > w->in.x + w->in.width - 2.0f) x = w->in.x + w->in.width - 2.0f;
+        float r = rmin + (rmax - rmin) * hash01(seed + 83u);
+        DrawCircleV((Vector2){ x, y }, r * 2.6f, Fade(col, a * 0.14f * w->s));
+        DrawCircleV((Vector2){ x, y }, r, Fade(col, a * w->s));
+    }
+}
+
+/* 气泡：带高光与亮边，才不会退化成"绿色圆点" */
+static void wx_bubbles(const Wx *w, int n, unsigned int salt, float speed,
+                       float rmin, float rmax, Color col, float a)
+{
+    for (int i = 0; i < n; ++i) {
+        unsigned int seed = (unsigned int)i * 23u + salt;
+        float u = fmodf(hash01(seed) + w->t * (speed * (0.75f + 0.5f * hash01(seed + 5u))), 1.0f);
+        float x = w->in.x + 10.0f + hash01(seed + 47u) * (w->in.width - 20.0f)
+                + sinf(w->t * 1.1f + (float)i) * 5.0f;
+        float y = w->in.y + w->in.height * (1.0f - u);
+        float r = rmin + (rmax - rmin) * hash01(seed + 83u);
+        DrawCircleV((Vector2){ x, y }, r, Fade(ui_color_mix(col, BLACK, 0.30f), 0.16f * a * w->s));
+        DrawRing((Vector2){ x, y }, r * 0.84f, r, 0.0f, 360.0f, 20,
+                 Fade(ui_color_mix(col, WHITE, 0.35f), 0.30f * a * w->s));
+        DrawCircleV((Vector2){ x - r * 0.30f, y - r * 0.35f }, r * 0.26f, Fade(WHITE, 0.16f * a * w->s));
+    }
+}
+
+/* 斜向降水 / 光束细丝。尾端夹进取样窗，避免雨丝糊到标题行和左右面板上 */
+static void wx_rain(const Wx *w, int n, unsigned int salt, float vx, float vy,
+                    float len, float thick, Color col, float a)
+{
+    for (int i = 0; i < n; ++i) {
+        unsigned int seed = (unsigned int)i * 73u + salt;
+        float u = fmodf(hash01(seed) + w->t * vy * (0.5f + 0.6f * hash01(seed + 7u)), 1.0f);
+        float y = w->in.y - len + u * (w->in.height + len * 2.0f);
+        if (y < w->in.y || y > w->in.y + w->in.height - 1.0f) continue;
+        float x = w->in.x + 12.0f + hash01(seed + 29u) * (w->in.width - 24.0f);
+        Vector2 tail = { x - vx * len, y - vy * len };
+        if (tail.x < w->in.x + 1.0f) tail.x = w->in.x + 1.0f;
+        if (tail.x > w->in.x + w->in.width - 1.0f) tail.x = w->in.x + w->in.width - 1.0f;
+        if (tail.y < w->in.y + 1.0f) tail.y = w->in.y + 1.0f;
+        DrawLineEx(tail, (Vector2){ x, y }, thick, Fade(col, a * w->s));
+    }
+}
+
+/* 扫描线：仪器感。只留极细的横纹 + 一条游走亮线；
+ * 早前写成 30px 渐隐光带，4K 缩放后会被读成"屏幕坏了"的三条紫色横杠。 */
+static void wx_scan(const Wx *w, Color col, float a, float speed)
+{
+    for (int k = 0; k < 16; ++k) {
+        int y = (int)(w->in.y + 6.0f + (float)k * 15.0f);
+        if (y > w->in.y + w->in.height - 2.0f) break;
+        DrawRectangle((int)w->in.x, y, (int)w->in.width, 1, Fade(col, a * 0.14f * w->s));
+    }
+    float yy = w->in.y + fmodf(w->t * speed, w->in.height);
+    DrawRectangle((int)w->in.x, (int)yy, (int)w->in.width, 1, Fade(col, a * 0.50f * w->s));
+    DrawRectangleGradientV((int)w->in.x, (int)(yy - 12.0f), (int)w->in.width, 12,
+                           BLANK, Fade(col, a * 0.14f * w->s));
+}
+
+/* 热浪：横向光纹自下而上爬 */
+static void wx_heat(const Wx *w, Color tint, float a)
+{
+    DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                           BLANK, Fade(tint, 0.14f * a * w->s));
+    for (int i = 0; i < 7; ++i) {
+        float u = (float)i / 7.0f;
+        float y = w->in.y + w->in.height * (1.0f - u) - fmodf(w->t * 16.0f, w->in.height * 0.5f);
+        if (y < w->in.y - 6.0f || y > w->in.y + w->in.height) continue;
+        for (int k = 0; k < 24; ++k) {
+            float x0 = w->in.x + (float)k * 20.0f;
+            float dy = sinf(w->t * 1.4f + x0 * 0.02f + (float)i) * 3.0f;
+            DrawLineEx((Vector2){ x0, y + dy }, (Vector2){ x0 + 20.0f, y + dy },
+                       fmaxf(1.0f, 1.5f + 1.1f * sinf(w->t + (float)i)),
+                       Fade(tint, 0.08f * a * w->s));
+        }
+    }
+}
+
+/* 结霜：四角冰晶枝 + 皿沿冰棱 */
+static void wx_frost(const Wx *w, Color col, float a)
+{
+    Vector2 corners[4] = { { w->in.x + 8.0f, w->in.y + 8.0f },
+                           { w->in.x + w->in.width - 8.0f, w->in.y + 6.0f },
+                           { w->in.x + 6.0f, w->in.y + w->in.height - 8.0f },
+                           { w->in.x + w->in.width - 10.0f, w->in.y + w->in.height - 6.0f } };
+    for (int i = 0; i < 4; ++i) {
+        float grow = 12.0f + 10.0f * hash01((unsigned int)i * 13u + 5u)
+                   + 2.5f * sinf(w->t * 1.1f + (float)i);
+        for (int k = 0; k < 5; ++k) {
+            float ang = (float)k * (PI * 0.5f) + 0.4f + (float)i * 0.8f;
+            Vector2 p1 = { corners[i].x + cosf(ang) * grow, corners[i].y + sinf(ang) * grow };
+            DrawLineEx(corners[i], p1, 1.0f, Fade(col, 0.28f * a * w->s));
+            Vector2 mid = { corners[i].x + cosf(ang) * grow * 0.55f,
+                            corners[i].y + sinf(ang) * grow * 0.55f };
+            DrawLineEx(mid, (Vector2){ mid.x + cosf(ang + 0.9f) * grow * 0.35f,
+                                       mid.y + sinf(ang + 0.9f) * grow * 0.35f },
+                       0.8f, Fade(col, 0.18f * a * w->s));
+        }
+    }
+    for (int i = 0; i < 10; ++i) {
+        float ang = (float)i * 36.0f + w->t * 2.0f;
+        float r0 = 105.0f;
+        Vector2 p0 = { w->dish.x + cosf(ang * DEG2RAD) * r0, w->dish.y + sinf(ang * DEG2RAD) * r0 };
+        Vector2 p1 = { w->dish.x + cosf((ang + 6.0f) * DEG2RAD) * (r0 + 4.0f),
+                       w->dish.y + sinf((ang + 6.0f) * DEG2RAD) * (r0 + 4.0f) };
+        DrawLineEx(p0, p1, 1.2f, Fade(WHITE, 0.30f * a * w->s));
+    }
+}
 
 static void weather_edge_light(Color tint, float a)
 {
@@ -3580,7 +3861,7 @@ static void weather_edge_light(Color tint, float a)
     DrawRectangleGradientH(UI_W - 84, 0, 84, UI_H, BLANK, Fade(tint, 0.06f * a));
 }
 
-/* 培养皿上的危机光：只在皿内染色，边缘一圈同色环，读作“环境压力正压进皿里” */
+/* 培养皿上的危机光：只在皿内染色，边缘一圈同色环，读作"环境压力正压进皿里" */
 static void weather_dish_tint(Vector2 dish, Color tint, float a)
 {
     DrawCircleV(dish, 104.0f, Fade(tint, 0.055f * a));
@@ -3588,180 +3869,765 @@ static void weather_dish_tint(Vector2 dish, Color tint, float a)
     DrawRing(dish, 96.0f, 98.0f, 0.0f, 360.0f, 96, Fade(tint, 0.10f * a));
 }
 
+static void wx_crisis(const Wx *w)
+{
+    Color tint = w->tint;
+
+    /* 统一两层：边缘压色 + 皿内环境光。危机一律走"压"的语法：画面变闷、皿沿亮一圈 */
+    weather_edge_light(tint, w->s);
+    weather_dish_tint(w->dish, tint, w->s);
+
+    switch (w->fam) {
+    case WXF_HEAT: {
+        wx_screen_tint(w, tint, 0.05f);
+        wx_heat(w, tint, 1.0f);
+        wx_motes(w, 34, 5u, -0.09f, 1.2f, 1.1f, 2.6f, (Color){ 255, 214, 150, 255 }, 0.48f);
+        if (w->env == ENV_DROUGHT) {
+            /* 干旱：热之外还要"干"——盐尘横飘 + 展台底沿的干裂纹 */
+            wx_motes(w, 30, 11u, 0.05f, 0.5f, 0.8f, 2.0f, (Color){ 236, 214, 176, 255 }, 0.22f);
+            for (int i = 0; i < 7; ++i) {
+                float x0 = w->in.x + 40.0f + (float)i * 66.0f;
+                float y0 = w->in.y + w->in.height - 14.0f;
+                Vector2 prev = { x0, y0 };
+                for (int k = 1; k <= 3; ++k) {
+                    Vector2 p = { x0 + (float)k * 8.0f * ((k % 2) ? 1.0f : -0.6f),
+                                  y0 - (float)k * 7.0f + sinf(w->t * 0.7f + (float)i) * 1.5f };
+                    DrawLineEx(prev, p, 1.2f, Fade(tint, 0.30f * w->s));
+                    prev = p;
+                }
+            }
+        } else if (w->env == ENV_METHANE_BURST) {
+            /* 甲烷：海底甲烷冒上来，绿雾贴着皿底 + 大气泡 */
+            wx_stage_wash(w, (Color){ 120, 190, 120, 255 }, 0.0f, 0.16f);
+            wx_bubbles(w, 16, 31u, 0.10f, 2.4f, 5.2f, tint, 0.55f);
+            wx_screen_tint(w, tint, 0.03f);
+        } else if (w->env == ENV_SUPERVOLCANO) {
+            /* 超级火山：热里必须带黑——火山灰下沉 + 皿底熔岩裂口 */
+            wx_screen_tint(w, (Color){ 36, 24, 20, 255 }, 0.09f);
+            wx_motes(w, 46, 23u, 0.11f, 0.6f, 1.0f, 2.6f, (Color){ 96, 82, 76, 255 }, 0.32f);
+            for (int i = 0; i < 2; ++i) {
+                float y0 = w->dish.y + 56.0f + (float)i * 13.0f;
+                Vector2 prev = { w->dish.x - 74.0f, y0 };
+                for (int k = 1; k <= 7; ++k) {
+                    Vector2 p = { w->dish.x - 74.0f + (float)k * 21.0f,
+                                  y0 + sinf(w->t * 1.4f + (float)k * 0.9f + (float)i) * 3.0f };
+                    DrawLineEx(prev, p, 2.0f, Fade((Color){ 255, 138, 58, 255 }, 0.40f * w->s));
+                    prev = p;
+                }
+            }
+            DrawCircleGradient((int)w->dish.x, (int)(w->dish.y + 66.0f), 96.0f,
+                               Fade((Color){ 255, 120, 50, 255 }, 0.13f * w->s), BLANK);
+        }
+        break;
+    }
+
+    case WXF_COLD: {
+        wx_screen_tint(w, tint, 0.05f);
+        if (w->env == ENV_ICE_STORM) {
+            /* 冰暴：斜向雪粒比"飘雪"更硬，速度也更快 */
+            wx_rain(w, 50, 41u, 0.5f, 1.0f, 26.0f, 1.2f, (Color){ 226, 244, 255, 255 }, 0.46f);
+            wx_motes(w, 36, 7u, 0.22f, 1.4f, 0.9f, 1.8f, WHITE, 0.34f);
+        } else if (w->env == ENV_PERMAFROST) {
+            /* 永冻：不是下雪，是"封住"——整片水面结成冰盖，再压几道裂纹 */
+            DrawCircleV(w->dish, 100.0f, Fade((Color){ 216, 238, 255, 255 }, 0.15f * w->s));
+            DrawRing(w->dish, 62.0f, 64.0f, 0.0f, 360.0f, 64, Fade(WHITE, 0.14f * w->s));
+            for (int i = 0; i < 5; ++i) {
+                float ang = (float)i * 72.0f + 12.0f;
+                Vector2 p0 = { w->dish.x + cosf(ang * DEG2RAD) * 18.0f,
+                               w->dish.y + sinf(ang * DEG2RAD) * 18.0f };
+                Vector2 p1 = { w->dish.x + cosf(ang * DEG2RAD) * 86.0f,
+                               w->dish.y + sinf(ang * DEG2RAD) * 86.0f };
+                DrawLineEx(p0, p1, 1.0f, Fade((Color){ 230, 246, 255, 255 }, 0.20f * w->s));
+            }
+            wx_motes(w, 52, 13u, 0.08f, 0.9f, 1.0f, 2.2f, WHITE, 0.28f);
+        } else {
+            wx_motes(w, 64, 19u, 0.10f, 1.0f, 0.9f, 2.0f, WHITE, 0.34f);
+        }
+        if (w->env == ENV_VOLCANIC_WINTER) {
+            /* 火山冬天：冷是冷的，但天上盖着灰——灰雪 + 整体压暗 */
+            wx_motes(w, 38, 29u, 0.12f, 0.7f, 1.0f, 2.4f, (Color){ 104, 100, 104, 255 }, 0.28f);
+            wx_screen_tint(w, (Color){ 34, 34, 40, 255 }, 0.08f);
+        }
+        wx_frost(w, (Color){ 210, 238, 255, 255 }, 1.0f);
+        break;
+    }
+
+    case WXF_TOXIN: {
+        wx_stage_wash(w, tint, 0.0f, 0.18f);
+        wx_bubbles(w, 18, 37u, 0.09f, 2.0f, 4.6f, tint, 0.46f);
+        if (w->env == ENV_ACID_RAIN) {
+            /* 酸雨：绿色酸丝 + 皿沿被啃出的蚀点 */
+            wx_rain(w, 44, 43u, 0.35f, 1.0f, 20.0f, 1.0f, (Color){ 200, 240, 130, 255 }, 0.40f);
+            for (int i = 0; i < 9; ++i) {
+                float ang = (float)i * 40.0f + w->t * 6.0f;
+                Vector2 p = { w->dish.x + cosf(ang * DEG2RAD) * 103.0f,
+                              w->dish.y + sinf(ang * DEG2RAD) * 103.0f };
+                DrawCircleV(p, 2.6f, Fade((Color){ 226, 246, 150, 255 }, 0.40f * w->s));
+            }
+        } else if (w->env == ENV_RED_TIDE) {
+            /* 赤潮：贴着水面的暗红黏膜 + 悬浮颗粒 */
+            for (int x = 0; x < (int)w->in.width; x += 7) {
+                float yy = w->in.y + 10.0f + sinf((float)x * 0.02f + w->t * 1.1f) * 4.5f;
+                DrawCircleV((Vector2){ w->in.x + (float)x, yy }, 7.0f, Fade(tint, 0.12f * w->s));
+                DrawCircleV((Vector2){ w->in.x + (float)x, yy + 5.0f }, 4.0f, Fade(tint, 0.08f * w->s));
+            }
+            wx_motes(w, 40, 47u, 0.09f, 1.2f, 1.0f, 2.2f, (Color){ 190, 70, 84, 255 }, 0.26f);
+        } else if (w->env == ENV_MICROPLASTICS) {
+            /* 微塑料：悬浮的彩色碎片（旋转小矩形），圆形会读成气泡 */
+            for (int i = 0; i < 26; ++i) {
+                unsigned int seed = (unsigned int)i * 61u + 5u;
+                float u = fmodf(hash01(seed) + w->t * (0.05f + 0.05f * hash01(seed + 3u)), 1.0f);
+                float y = w->in.y + w->in.height * (1.0f - u);
+                float x = w->in.x + 10.0f + hash01(seed + 17u) * (w->in.width - 20.0f);
+                Color fleck = ui_color_mix((Color){ 236, 240, 248, 255 },
+                                           (Color){ 220, 150, 210, 255 }, 0.55f * hash01(seed + 23u));
+                DrawRectanglePro((Rectangle){ x, y, 4.0f, 2.2f }, (Vector2){ 2.0f, 1.1f },
+                                 (float)i * 37.0f + w->t * 22.0f, Fade(fleck, 0.38f * w->s));
+            }
+        } else if (w->env == ENV_OCEAN_ACIDIFICATION) {
+            /* 酸化：水整体往下沉一层青，钙化壳被泡出点蚀 */
+            wx_stage_wash(w, (Color){ 60, 150, 170, 255 }, 0.0f, 0.14f);
+            for (int i = 0; i < 16; ++i) {
+                unsigned int seed = (unsigned int)i * 71u + 9u;
+                Vector2 p = { w->in.x + hash01(seed) * w->in.width,
+                              w->in.y + 30.0f + hash01(seed + 5u) * (w->in.height - 50.0f) };
+                DrawCircleV(p, 1.4f + 1.2f * hash01(seed + 11u),
+                            Fade((Color){ 150, 232, 220, 255 }, 0.26f * w->s));
+            }
+        }
+        break;
+    }
+
+    case WXF_RADIATION: {
+        wx_screen_tint(w, tint, 0.04f);
+        wx_scan(w, tint, 0.50f, 30.0f);
+        if (w->env == ENV_GEOMAGNETIC_STORM) {
+            /* 磁暴：极光帘幕（竖向渐隐条）左右摇摆 + 上浮的电离微粒 */
+            for (int i = 0; i < 5; ++i) {
+                float x = w->in.x + 40.0f + (float)i * 96.0f + sinf(w->t * 0.5f + (float)i) * 24.0f;
+                DrawRectangleGradientV((int)(x - 24.0f), (int)w->in.y + 4, 48,
+                                       (int)(w->in.height * 0.68f),
+                                       Fade((Color){ 226, 150, 255, 255 }, 0.14f * w->s), BLANK);
+                DrawRectangleGradientV((int)(x - 7.0f), (int)w->in.y + 4, 14,
+                                       (int)(w->in.height * 0.52f),
+                                       Fade((Color){ 150, 236, 220, 255 }, 0.10f * w->s), BLANK);
+            }
+            wx_motes(w, 24, 53u, -0.10f, 2.0f, 0.8f, 1.8f, (Color){ 240, 200, 255, 255 }, 0.32f);
+        } else if (w->env == ENV_SOLAR_STORM) {
+            /* 太阳耀斑：光源落在取样窗右上（不压顶栏按钮），放射光条横扫展台 */
+            Vector2 sun = { w->in.x + w->in.width - 54.0f, w->in.y + 54.0f };
+            float pulse = 0.5f + 0.5f * sinf(w->t * 1.6f);
+            ui_glow(sun, 190.0f, tint, 0.18f * w->s);
+            for (int i = 0; i < 14; ++i) {
+                float ang = PI * 0.5f + (float)i * (PI * 0.5f / 14.0f);
+                float r1 = 200.0f + 120.0f * pulse;
+                Vector2 p1 = { sun.x - cosf(ang) * r1, sun.y + sinf(ang) * r1 };
+                if (p1.x < w->in.x) continue;
+                DrawLineEx(sun, p1, 1.6f, Fade(tint, (0.06f + 0.05f * pulse) * w->s));
+            }
+            wx_screen_tint(w, tint, 0.02f + 0.02f * pulse);
+        } else if (w->env == ENV_UV_BURST) {
+            /* 紫外线暴增：紫色光柱自上而下扫过 + 辐射细点 */
+            for (int i = 0; i < 7; ++i) {
+                float x = fmodf(w->t * 26.0f + (float)i * 74.0f, w->in.width);
+                DrawRectangleGradientV((int)(w->in.x + x - 14.0f), (int)w->in.y, 28,
+                                       (int)w->in.height,
+                                       Fade((Color){ 210, 170, 255, 255 }, 0.08f * w->s), BLANK);
+            }
+            wx_motes(w, 34, 59u, -0.12f, 1.6f, 0.7f, 1.4f, (Color){ 214, 180, 255, 255 }, 0.30f);
+        } else {
+            /* 辐射尘暴：黄绿尘幕从上往下压 */
+            wx_stage_wash(w, (Color){ 200, 214, 110, 255 }, 0.10f, 0.02f);
+            wx_motes(w, 50, 61u, 0.14f, 0.7f, 1.0f, 2.2f, (Color){ 214, 226, 130, 255 }, 0.30f);
+        }
+        break;
+    }
+
+    case WXF_DUST: {
+        wx_screen_tint(w, (Color){ 30, 26, 24, 255 }, 0.08f);
+        if (w->env == ENV_ORBITAL_DUST) {
+            /* 轨道尘埃：整条尘带横扫，没有火焰，只有遮蔽 */
+            wx_rain(w, 40, 67u, 0.6f, 0.5f, 56.0f, 1.0f, (Color){ 200, 188, 176, 255 }, 0.24f);
+            wx_motes(w, 56, 71u, 0.05f, 0.5f, 1.0f, 2.4f, (Color){ 196, 186, 172, 255 }, 0.22f);
+        } else {
+            /* 陨石：尘幕 + 每 2.6 s 一道远空火痕 + 坑口余温 */
+            wx_motes(w, 66, 73u, 0.07f, 0.6f, 0.9f, 2.0f, (Color){ 210, 190, 170, 255 }, 0.24f);
+            float cyc = fmodf(w->t, 2.6f);
+            if (cyc < 0.55f) {
+                float k = cyc / 0.55f;
+                Vector2 a0 = { 60.0f + 180.0f * sinf(w->t * 3.0f), -30.0f };
+                Vector2 a1 = { a0.x + 240.0f, a0.y + 300.0f };
+                Vector2 head = { a0.x + (a1.x - a0.x) * k, a0.y + (a1.y - a0.y) * k };
+                DrawLineEx(a0, head, 2.2f,
+                           Fade((Color){ 255, 210, 150, 255 }, 0.45f * w->s * (1.0f - k)));
+                DrawCircleV(head, 2.4f,
+                            Fade((Color){ 255, 240, 205, 255 }, 0.70f * w->s * (1.0f - k)));
+            }
+            DrawCircleGradient((int)w->dish.x, (int)(w->dish.y + 60.0f), 110.0f,
+                               Fade(tint, 0.12f * w->s), BLANK);
+        }
+        break;
+    }
+
+    case WXF_SMOG: {
+        /* 雾霾：横向灰褐霾团缓慢右移 + 煤烟颗粒，整体压灰压暗。
+           （旧写法用整宽矩形，会横穿左侧培养皿与右侧商店，面板边界被切出硬边） */
+        DrawRectangle(0, 0, UI_W, UI_H, Fade((Color){ 96, 86, 74, 255 }, 0.14f * w->s));
+        DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                               Fade((Color){ 120, 106, 88, 255 }, 0.10f * w->s), BLANK);
+        for (int i = 0; i < 5; ++i) {
+            float cx = w->in.x + 80.0f
+                     + fmodf(w->t * 9.0f + (float)i * 110.0f, w->in.width - 160.0f);
+            float cy = w->in.y + 40.0f + (float)i * 40.0f + sinf(w->t * 0.45f + (float)i) * 5.0f;
+            DrawEllipse((int)cx, (int)cy, 80.0f, 22.0f, Fade((Color){ 170, 150, 126, 255 }, 0.12f * w->s));
+            DrawEllipse((int)cx, (int)(cy + 6.0f), 46.0f, 13.0f,
+                        Fade((Color){ 150, 132, 110, 255 }, 0.11f * w->s));
+        }
+        for (int i = 0; i < 52; ++i) {
+            unsigned int seed = (unsigned int)i * 19u + 7u;
+            float x = w->in.x + 6.0f + fmodf(hash01(seed) * (w->in.width - 12.0f) + w->t * 22.0f,
+                                             w->in.width - 12.0f);
+            float y = w->in.y + hash01(seed + 37u) * w->in.height + sinf(w->t * 0.7f + (float)i) * 4.0f;
+            float r = 1.0f + 1.8f * hash01(seed + 59u);
+            DrawCircleV((Vector2){ x, y }, r, Fade((Color){ 120, 108, 96, 255 }, 0.30f * w->s));
+            DrawCircleV((Vector2){ x, y }, r * 2.2f, Fade((Color){ 120, 108, 96, 255 }, 0.07f * w->s));
+        }
+        break;
+    }
+
+    case WXF_DIM: {
+        /* 微光：整屏压暗一圈、培养皿只剩中心一小块可见光，蓝紫尘埃只在光锥里飘 */
+        DrawRectangle(0, 0, UI_W, UI_H, Fade(BLACK, 0.10f * w->s));
+        DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                               Fade((Color){ 5, 8, 20, 255 }, 0.46f * w->s),
+                               Fade((Color){ 5, 8, 20, 255 }, 0.26f * w->s));
+        for (int i = 0; i < 5; ++i) {
+            float k = (float)i / 4.0f;
+            float bw = 40.0f + 60.0f * k;
+            DrawRectangleGradientV((int)(w->dish.x - bw * 0.5f), (int)(w->in.y + 40.0f), (int)bw,
+                                   (int)(w->in.height - 60.0f),
+                                   Fade((Color){ 150, 170, 255, 255 }, 0.035f * w->s), BLANK);
+        }
+        DrawCircleGradient((int)w->dish.x, (int)w->dish.y, 120.0f,
+                           Fade((Color){ 10, 14, 34, 255 }, 0.30f * w->s),
+                           Fade(BLACK, 0.42f * w->s));
+        for (int i = 0; i < 40; ++i) {
+            unsigned int seed = (unsigned int)i * 41u + 3u;
+            float ang = hash01(seed) * 2.0f * PI + w->t * 0.10f;
+            float rad = 20.0f + hash01(seed + 19u) * 74.0f;
+            float y = w->in.y + 50.0f + hash01(seed + 71u) * (w->in.height - 80.0f);
+            Vector2 p = { w->dish.x + cosf(ang) * rad * 1.4f, y };
+            float r = 1.2f + 1.6f * hash01(seed + 31u);
+            DrawCircleV(p, r * 2.6f, Fade((Color){ 130, 150, 255, 255 }, 0.10f * w->s));
+            DrawCircleV(p, r, Fade((Color){ 190, 205, 255, 255 }, 0.40f * w->s));
+        }
+        break;
+    }
+
+    case WXF_LOCK: {
+        /* 资源封锁：不掉人口，画面上就不能是"流血红"。
+           语法用「从四边收拢的琥珀框架 + 底沿被掐断的产率柱」——看到的是笼子，不是伤口。 */
+        wx_screen_tint(w, (Color){ 28, 24, 18, 255 }, 0.07f);
+        {
+            float inset = 6.0f + 7.0f * (0.5f + 0.5f * sinf(w->t * 0.9f));
+            /* 两道内框：外框暗、内框亮，读作"围栏在收紧" */
+            DrawRectangleLinesEx((Rectangle){ w->in.x + inset, w->in.y + inset,
+                                              w->in.width - inset * 2.0f,
+                                              w->in.height - inset * 2.0f },
+                                 1.4f, Fade(tint, 0.26f * w->s));
+            DrawRectangleLinesEx((Rectangle){ w->in.x + inset + 12.0f, w->in.y + inset + 12.0f,
+                                              w->in.width - inset * 2.0f - 24.0f,
+                                              w->in.height - inset * 2.0f - 24.0f },
+                                 1.0f, Fade(tint, 0.12f * w->s));
+            for (int k = 1; k <= 5; ++k) {
+                float gx = w->in.x + inset + 12.0f
+                         + (w->in.width - inset * 2.0f - 24.0f) * (float)k / 6.0f;
+                DrawLineEx((Vector2){ gx, w->in.y + inset + 12.0f },
+                           (Vector2){ gx, w->in.y + w->in.height - inset - 12.0f }, 1.0f,
+                           Fade(tint, 0.06f * w->s));
+            }
+            for (int k = 1; k <= 3; ++k) {
+                float gy = w->in.y + inset + 12.0f
+                         + (w->in.height - inset * 2.0f - 24.0f) * (float)k / 4.0f;
+                DrawLineEx((Vector2){ w->in.x + inset + 12.0f, gy },
+                           (Vector2){ w->in.x + w->in.width - inset - 12.0f, gy }, 1.0f,
+                           Fade(tint, 0.05f * w->s));
+            }
+        }
+        /* 断流：底沿四根被横线掐住的产率柱 */
+        for (int i = 0; i < 4; ++i) {
+            float bx = w->in.x + 56.0f + (float)i * 112.0f;
+            float bh = 26.0f + 12.0f * (0.5f + 0.5f * sinf(w->t * 1.3f + (float)i));
+            float by = w->in.y + w->in.height - 10.0f - bh;
+            DrawRectangle((int)bx, (int)by, 10, (int)bh, Fade(tint, 0.22f * w->s));
+            DrawLineEx((Vector2){ bx - 6.0f, w->in.y + w->in.height - 8.0f },
+                       (Vector2){ bx + 16.0f, w->in.y + w->in.height - 8.0f }, 1.4f,
+                       Fade((Color){ 255, 214, 150, 255 }, 0.40f * w->s));
+        }
+        if (w->env == ENV_DEEP_HYPOXIA) {
+            /* 深海缺氧：黑蓝从底往上压，气泡只剩零星几颗 */
+            DrawRectangleGradientV((int)w->st.x, (int)(w->in.y + w->in.height * 0.40f),
+                                   (int)w->st.width, (int)(w->in.height * 0.60f),
+                                   BLANK, Fade((Color){ 8, 14, 30, 255 }, 0.44f * w->s));
+            wx_bubbles(w, 5, 79u, 0.06f, 1.6f, 3.0f, (Color){ 96, 140, 210, 255 }, 0.28f);
+        } else if (w->env == ENV_SILICATE_DEPLETION) {
+            /* 硅酸盐耗尽：沙金雾 + 硅壳往下沉（椭圆壳，不是圆点） */
+            wx_stage_wash(w, (Color){ 210, 188, 140, 255 }, 0.0f, 0.13f);
+            for (int i = 0; i < 18; ++i) {
+                unsigned int seed = (unsigned int)i * 83u + 13u;
+                float u = fmodf(hash01(seed) + w->t * (0.05f + 0.05f * hash01(seed + 3u)), 1.0f);
+                Vector2 p = { w->in.x + 12.0f + hash01(seed + 7u) * (w->in.width - 24.0f),
+                              w->in.y + w->in.height * u };
+                DrawEllipse((int)p.x, (int)p.y, 3.4f, 1.6f,
+                            Fade((Color){ 226, 210, 170, 255 }, 0.24f * w->s));
+            }
+        } else {
+            wx_motes(w, 24, 89u, 0.05f, 0.8f, 1.0f, 2.0f, (Color){ 255, 206, 140, 255 }, 0.20f);
+        }
+        break;
+    }
+
+    default: {
+        /* 兜底：真有新事件没归类时，至少给一层同色气泡，而不是什么都不画 */
+        for (int i = 0; i < 22; ++i) {
+            unsigned int seed = (unsigned int)i * 43u + 17u;
+            float u = fmodf(hash01(seed) + w->t * 0.12f, 1.0f);
+            Vector2 p = { w->in.x + hash01(seed + 23u) * w->in.width,
+                          w->in.y + w->in.height * (1.0f - u) };
+            DrawRing(p, 2.0f, 3.0f, 0.0f, 360.0f, 16, Fade(tint, 0.20f * w->s));
+        }
+        break;
+    }
+    }
+}
+
+/* ================= 正面 / 常态氛围层 =================
+ * v28 之前 damage = 0 的 11 个事件（热泉 / 长夏 / 寒流 / 孢子云 / 氧气上升 / 氧气脉冲 /
+ * 养分上涌 / 矿质雨 / 暖流回归 / 基因潮 / 恒星风 / 静水期 / 季节更替）**完全没有天气**，
+ * 横幅写着"丰饶期"，画面一动不动；更要命的是寒流 / 长夏 / 孢子云还被并进危机族，
+ * 一下雪玩家就以为自己在掉血。
+ * 这一层的语法统一是"托"：不压暗、不抖动，只用同色微光和向上的粒子；
+ * 尺度也比危机小一档 —— 生物本体才是主角。 */
+static void wx_calm(const Wx *w)
+{
+    Color tint = w->tint;
+
+    DrawRectangleGradientV(0, 0, UI_W, 92, Fade(tint, 0.045f * w->s), BLANK);
+    DrawRectangleGradientV(0, UI_H - 92, UI_W, 92, BLANK, Fade(tint, 0.055f * w->s));
+    DrawCircleV(w->dish, 104.0f, Fade(tint, 0.035f * w->s));
+    DrawRing(w->dish, 99.0f, 102.0f, 0.0f, 360.0f, 96, Fade(tint, 0.20f * w->s));
+    {
+        float pulse = 0.5f + 0.5f * sinf(w->t * 1.1f);
+        DrawRing(w->dish, 108.0f, 110.0f, 0.0f, 360.0f, 96,
+                 Fade(tint, (0.05f + 0.05f * pulse) * w->s));
+    }
+
+    switch (w->fam) {
+    case WXF_VENT: {
+        /* 热泉：皿底一团暖光 + 三缕上升蒸汽 */
+        DrawCircleGradient((int)w->dish.x, (int)(w->dish.y + 56.0f), 120.0f,
+                           Fade(tint, 0.15f * w->s), BLANK);
+        for (int i = 0; i < 3; ++i) {
+            float x0 = w->in.x + 120.0f + (float)i * 100.0f;
+            Vector2 prev = { x0, w->in.y + w->in.height - 8.0f };
+            for (int k = 1; k <= 8; ++k) {
+                float u = (float)k / 8.0f;
+                Vector2 p = { x0 + sinf(w->t * 1.2f + u * 5.0f + (float)i) * (5.0f + 8.0f * u),
+                              w->in.y + w->in.height - 8.0f - u * (w->in.height * 0.62f) };
+                DrawLineEx(prev, p, 1.8f,
+                           Fade((Color){ 255, 224, 196, 255 }, (0.16f - 0.13f * u) * w->s));
+                prev = p;
+            }
+        }
+        wx_motes(w, 22, 97u, -0.10f, 1.2f, 1.0f, 2.0f, (Color){ 255, 210, 160, 255 }, 0.26f);
+        break;
+    }
+
+    case WXF_WARM: {
+        /* 长夏：取样窗右上角一轮暖阳，花粉慢慢浮 */
+        Vector2 sun = { w->in.x + w->in.width - 58.0f, w->in.y + 46.0f };
+        ui_glow(sun, 84.0f, (Color){ 255, 224, 150, 255 }, 0.16f * w->s);
+        DrawCircleV(sun, 12.0f, Fade((Color){ 255, 238, 190, 255 }, 0.48f * w->s));
+        wx_motes(w, 28, 101u, -0.04f, 0.9f, 1.0f, 2.0f, (Color){ 255, 226, 150, 255 }, 0.26f);
+        DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                               BLANK, Fade(tint, 0.09f * w->s));
+        break;
+    }
+
+    case WXF_COLD_CALM: {
+        /* 寒流：稀疏的慢雪 + 皿沿一圈冷光，不压暗也不结霜 */
+        wx_motes(w, 32, 103u, 0.07f, 0.9f, 0.9f, 1.7f, WHITE, 0.24f);
+        DrawRing(w->dish, 96.0f, 98.5f, 0.0f, 360.0f, 96,
+                 Fade((Color){ 210, 238, 255, 255 }, 0.12f * w->s));
+        break;
+    }
+
+    case WXF_SPORE: {
+        /* 孢子云：慢速旋流的黄绿芽孢，比毒潮的"上浮气泡"更轻、更飘 */
+        for (int i = 0; i < 32; ++i) {
+            unsigned int seed = (unsigned int)i * 107u + 3u;
+            float ang = hash01(seed) * 2.0f * PI + w->t * 0.18f;
+            float rad = 20.0f + hash01(seed + 5u) * 130.0f;
+            Vector2 p = { w->in.x + w->in.width * 0.5f + cosf(ang) * rad,
+                          w->in.y + w->in.height * 0.55f + sinf(ang) * rad * 0.55f };
+            float r = 1.2f + 1.5f * hash01(seed + 11u);
+            DrawCircleV(p, r * 2.4f, Fade((Color){ 176, 202, 118, 255 }, 0.09f * w->s));
+            DrawCircleV(p, r, Fade((Color){ 198, 216, 130, 255 }, 0.30f * w->s));
+        }
+        break;
+    }
+
+    case WXF_OXY: {
+        wx_bubbles(w, 16, 109u, 0.10f, 1.4f, 3.2f, (Color){ 120, 226, 210, 255 }, 0.30f);
+        DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                               Fade(COL_TEAL, 0.05f * w->s), BLANK);
+        break;
+    }
+
+    case WXF_UPWELL: {
+        if (w->env == ENV_MINERAL_RAIN) {
+            /* 矿质雨：细密的金绿色矿雨 + 落到底后上浮的微光 */
+            wx_rain(w, 42, 113u, 0.18f, 0.9f, 18.0f, 1.0f, (Color){ 226, 240, 160, 255 }, 0.36f);
+            wx_motes(w, 24, 127u, -0.06f, 1.0f, 1.0f, 2.0f, (Color){ 236, 246, 180, 255 }, 0.24f);
+        } else {
+            /* 养分上涌：洋流把养分顶上来，密密麻麻往上走 */
+            wx_motes(w, 36, 131u, -0.12f, 0.9f, 1.0f, 2.2f, (Color){ 255, 214, 140, 255 }, 0.30f);
+            DrawRectangleGradientV((int)w->st.x, (int)w->st.y, (int)w->st.width, (int)w->st.height,
+                                   BLANK, Fade(tint, 0.08f * w->s));
+        }
+        break;
+    }
+
+    case WXF_CURRENT: {
+        /* 暖流回归：三条正弦流带横向漂移（收在取样窗内，两端留 20px） */
+        for (int i = 0; i < 3; ++i) {
+            float base = w->in.y + 46.0f + (float)i * 62.0f;
+            Vector2 prev = { w->in.x + 20.0f, base };
+            for (int k = 1; k <= 36; ++k) {
+                float u = (float)k / 36.0f;
+                Vector2 p = { w->in.x + 20.0f + u * (w->in.width - 40.0f),
+                              base + sinf(u * 6.0f + w->t * 1.1f + (float)i * 2.0f) * 9.0f };
+                DrawLineEx(prev, p, 1.8f, Fade(tint, 0.09f * w->s));
+                prev = p;
+            }
+        }
+        wx_motes(w, 20, 137u, -0.05f, 1.4f, 1.0f, 2.0f, (Color){ 255, 200, 150, 255 }, 0.22f);
+        break;
+    }
+
+    case WXF_GENE: {
+        /* 基因潮：几段漂浮的小双螺旋 + 上浮的碱基微粒。
+           第一版画了一整条贯穿取样窗的双螺旋，4K 下会压住生物本体、还和名字打架；
+           这里切成 5 段短链散开，读起来更像"基因在水平交流"。 */
+        for (int i = 0; i < 5; ++i) {
+            unsigned int seed = (unsigned int)i * 167u + 11u;
+            float u = fmodf(hash01(seed) + w->t * (0.045f + 0.03f * hash01(seed + 3u)), 1.0f);
+            float cx = w->in.x + 40.0f + hash01(seed + 13u) * (w->in.width - 80.0f);
+            float cy = w->in.y + w->in.height * (1.0f - u);
+            float amp = 5.0f;
+            float hh = 30.0f;
+            for (int s = 0; s < 2; ++s) {
+                float ph = (float)s * PI;
+                Vector2 prev = { cx, cy - hh * 0.5f };
+                for (int k = 1; k <= 8; ++k) {
+                    float v = (float)k / 8.0f;
+                    Vector2 p = { cx + sinf(v * 5.2f + w->t * 1.3f + ph) * amp,
+                                  cy - hh * 0.5f + v * hh };
+                    DrawLineEx(prev, p, 1.5f, Fade((Color){ 186, 168, 255, 255 }, 0.30f * w->s));
+                    prev = p;
+                }
+            }
+            for (int k = 0; k < 3; ++k) {
+                float v = 0.22f + (float)k * 0.28f;
+                float dx = sinf(v * 5.2f + w->t * 1.3f) * amp;
+                DrawLineEx((Vector2){ cx - dx, cy - hh * 0.5f + v * hh },
+                           (Vector2){ cx + dx, cy - hh * 0.5f + v * hh }, 1.0f,
+                           Fade((Color){ 214, 204, 255, 255 }, 0.18f * w->s));
+            }
+        }
+        wx_motes(w, 18, 139u, -0.08f, 1.2f, 0.9f, 1.7f, (Color){ 190, 176, 255, 255 }, 0.20f);
+        break;
+    }
+
+    case WXF_STELLAR: {
+        /* 恒星风：短光流 + 星尘。不做贯穿整个取样窗的长光带 ——
+           4K 下那会读成"屏幕上有划痕"，而且必然压过生物名字。 */
+        for (int i = 0; i < 10; ++i) {
+            unsigned int seed = (unsigned int)i * 163u + 7u;
+            float u = fmodf(hash01(seed) + w->t * (0.16f + 0.10f * hash01(seed + 3u)), 1.0f);
+            float len = 18.0f + 22.0f * hash01(seed + 29u);
+            float x = w->in.x + 20.0f + hash01(seed + 17u) * (w->in.width - 80.0f) + u * 46.0f;
+            float y = w->in.y + 10.0f + u * (w->in.height - 20.0f);
+            DrawLineEx((Vector2){ x, y }, (Vector2){ x + len * 0.45f, y - len }, 1.4f,
+                       Fade((Color){ 226, 240, 255, 255 }, 0.24f * w->s));
+        }
+        /* 星芒：几颗四角微光，和冰暴的"雪"区分开，读成宇宙风而不是下雨 */
+        for (int i = 0; i < 7; ++i) {
+            unsigned int seed = (unsigned int)i * 211u + 5u;
+            float x = w->in.x + 30.0f + hash01(seed) * (w->in.width - 70.0f);
+            float y = w->in.y + 24.0f + hash01(seed + 41u) * (w->in.height - 60.0f);
+            float tw = 0.5f + 0.5f * sinf(w->t * 2.1f + (float)i * 1.7f);
+            float rr = 4.0f + 4.0f * tw;
+            float a = (0.10f + 0.26f * tw) * w->s;
+            DrawLineEx((Vector2){ x - rr, y }, (Vector2){ x + rr, y }, 1.1f,
+                       Fade((Color){ 226, 240, 255, 255 }, a));
+            DrawLineEx((Vector2){ x, y - rr }, (Vector2){ x, y + rr }, 1.1f,
+                       Fade((Color){ 226, 240, 255, 255 }, a * 0.8f));
+            DrawCircleV((Vector2){ x, y }, 1.5f, Fade(WHITE, 0.45f * tw * w->s));
+        }
+        wx_motes(w, 26, 149u, -0.06f, 1.8f, 0.7f, 1.5f, WHITE, 0.26f);
+        break;
+    }
+
+    case WXF_STILL: {
+        /* 静水期：水面极平，只剩同心涟漪和几点漂浮微光 */
+        for (int i = 0; i < 3; ++i) {
+            float rr = fmodf(w->t * 16.0f + (float)i * 40.0f, 120.0f);
+            DrawRing(w->dish, rr, rr + 1.2f, 0.0f, 360.0f, 72,
+                     Fade((Color){ 176, 232, 226, 255 }, (1.0f - rr / 120.0f) * 0.16f * w->s));
+        }
+        DrawRectangle((int)w->in.x + 20, (int)(w->in.y + 22.0f), (int)w->in.width - 40, 1,
+                      Fade((Color){ 200, 240, 236, 255 }, 0.12f * w->s));
+        wx_motes(w, 12, 151u, -0.025f, 0.6f, 0.8f, 1.5f, (Color){ 200, 240, 236, 255 }, 0.18f);
+        break;
+    }
+
+    case WXF_SEASON: {
+        /* 季节更替：暖冷两层光带交替推过，风里带叶屑 */
+        float k = 0.5f + 0.5f * sinf(w->t * 0.55f);
+        Color warm = { 255, 204, 140, 255 };
+        Color cool = { 180, 220, 255, 255 };
+        DrawRectangleGradientV((int)w->in.x, (int)w->in.y, (int)w->in.width,
+                               (int)(w->in.height * 0.5f),
+                               Fade(ui_color_mix(warm, cool, k), 0.09f * w->s), BLANK);
+        DrawRectangleGradientV((int)w->in.x, (int)(w->in.y + w->in.height * 0.5f),
+                               (int)w->in.width, (int)(w->in.height * 0.5f),
+                               BLANK, Fade(ui_color_mix(cool, warm, k), 0.09f * w->s));
+        for (int i = 0; i < 16; ++i) {
+            unsigned int seed = (unsigned int)i * 157u + 5u;
+            float u = fmodf(hash01(seed) + w->t * (0.05f + 0.05f * hash01(seed + 3u)), 1.0f);
+            Vector2 p = { w->in.x + 12.0f + hash01(seed + 7u) * (w->in.width - 24.0f)
+                              + sinf(w->t * 0.8f + (float)i) * 9.0f,
+                          w->in.y + w->in.height * u };
+            Color leaf = ui_color_mix((Color){ 232, 190, 110, 255 }, (Color){ 150, 200, 160, 255 },
+                                      0.5f + 0.5f * sinf((float)i * 1.7f));
+            DrawRectanglePro((Rectangle){ p.x, p.y, 5.0f, 2.6f }, (Vector2){ 2.5f, 1.3f },
+                             (float)i * 41.0f + w->t * 30.0f, Fade(leaf, 0.34f * w->s));
+        }
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+/* 天气分发：危机走 wx_crisis（压），正面 / 常态走 wx_calm（托）。
+ * 以前这里第一行就是 if (!is_crisis) return，把 11 个正面事件整个跳过；
+ * 而寒流 / 长夏 / 孢子云又被硬写进危机分支，于是"奖励事件"下雪掉霜。 */
 static void env_weather(const GameState *game, const UIState *S)
 {
     int env = game->run.current_environment_id;
     double rem = 0.0, tot = 1.0;
     bool in_event = false;
     ua_environment_timer(game, &rem, &tot, &in_event);
-    if (!in_event || !ua_environment_is_crisis(env)) return;
+    if (!in_event || env <= ENV_NORMAL_OCEAN || env >= ENV_COUNT) return;
 
-    float t = S->time;
-    Color tint = crisis_tint(env);
-    float s = 0.86f + 0.14f * sinf(t * 0.85f);
-    Rectangle st = { 388.0f, 148.0f, 516.0f, 284.0f };
-    Vector2 dish = { 194.0f, 322.0f };
+    Wx w;
+    w.env = env;
+    w.fam = weather_family(env);
+    w.tint = crisis_tint(env);
+    w.t = S->time;
+    w.s = 0.86f + 0.14f * sinf(S->time * 0.85f);
+    w.st = (Rectangle){ 388.0f, 148.0f, 516.0f, 284.0f };
+    w.in = (Rectangle){ 396.0f, 176.0f, 500.0f, 224.0f };
+    w.dish = (Vector2){ 194.0f, 322.0f };
 
-    weather_edge_light(tint, s);
-    weather_dish_tint(dish, tint, s);
-
-    if (env == ENV_GLOBAL_WARMING || env == ENV_LONG_SUMMER) {
-        /* 热浪：一层暖色压底 + 横向光纹自下而上爬 + 上升火星 */
-        DrawRectangle(0, 0, UI_W, UI_H, Fade(tint, 0.05f * s));
-        DrawRectangleGradientV((int)st.x, (int)st.y, (int)st.width, (int)st.height,
-                               BLANK, Fade(tint, 0.16f * s));
-        for (int i = 0; i < 7; ++i) {
-            float u = (float)i / 7.0f;
-            float y = st.y + st.height * (1.0f - u) - fmodf(t * 16.0f, st.height * 0.5f);
-            if (y < st.y - 6.0f || y > st.y + st.height) continue;
-            for (int k = 0; k < 26; ++k) {
-                float x0 = st.x + (float)k * 20.0f;
-                float dy = sinf(t * 1.4f + x0 * 0.02f + (float)i) * 3.0f;
-                DrawLineEx((Vector2){ x0, y + dy }, (Vector2){ x0 + 22.0f, y + dy },
-                           fmaxf(1.0f, 1.6f + 1.2f * sinf(t + (float)i)),
-                           Fade(tint, 0.09f * s));
-            }
-        }
-        for (int i = 0; i < 40; ++i) {
-            unsigned int seed = (unsigned int)i * 29u + 5u;
-            float u = fmodf(hash01(seed) + t * (0.16f + 0.18f * hash01(seed + 3u)), 1.0f);
-            float y = st.y + st.height * (1.0f - u);
-            float x = st.x + hash01(seed + 71u) * st.width + sinf(t * 1.2f + (float)i) * 7.0f;
-            float r = 1.2f + 1.8f * hash01(seed + 17u);
-            DrawCircleV((Vector2){ x, y }, r, Fade((Color){ 255, 214, 150, 255 }, (0.55f - 0.34f * u) * s));
-            DrawCircleV((Vector2){ x, y }, r * 2.6f, Fade(tint, 0.06f * s));
-        }
-    } else if (env == ENV_GLOBAL_COOLING || env == ENV_COLD_CURRENT) {
-        /* 变冷：冷色压底 + 全屏细雪 + 面板边缘结霜 + 皿沿冰棱 */
-        DrawRectangle(0, 0, UI_W, UI_H, Fade(tint, 0.05f * s));
-        for (int i = 0; i < 70; ++i) {
-            unsigned int seed = (unsigned int)i * 37u + 9u;
-            float x = fmodf(hash01(seed) * (float)UI_W + t * 14.0f, (float)UI_W);
-            float y = fmodf(hash01(seed + 43u) * (float)UI_H + t * (26.0f + 18.0f * hash01(seed + 7u)),
-                            (float)UI_H);
-            float r = 0.9f + 1.7f * hash01(seed + 61u);
-            DrawCircleV((Vector2){ x, y }, r, Fade(WHITE, 0.34f * s));
-        }
-        /* 霜：四角斜向的冰晶枝 */
-        Vector2 corners[4] = { { st.x + 10.0f, st.y + 10.0f }, { st.x + st.width - 10.0f, st.y + 8.0f },
-                               { st.x + 8.0f, st.y + st.height - 10.0f },
-                               { st.x + st.width - 12.0f, st.y + st.height - 8.0f } };
-        for (int i = 0; i < 4; ++i) {
-            float grow = 14.0f + 12.0f * hash01((unsigned int)i * 13u + 5u) +
-                         2.5f * sinf(t * 1.1f + (float)i);
-            for (int k = 0; k < 5; ++k) {
-                float ang = (float)k * (PI * 0.5f) + 0.4f + (float)i * 0.8f;
-                Vector2 p1 = { corners[i].x + cosf(ang) * grow, corners[i].y + sinf(ang) * grow };
-                DrawLineEx(corners[i], p1, 1.0f, Fade((Color){ 210, 238, 255, 255 }, 0.30f * s));
-                Vector2 mid = { corners[i].x + cosf(ang) * grow * 0.55f,
-                                corners[i].y + sinf(ang) * grow * 0.55f };
-                DrawLineEx(mid, (Vector2){ mid.x + cosf(ang + 0.9f) * grow * 0.35f,
-                                           mid.y + sinf(ang + 0.9f) * grow * 0.35f },
-                           0.8f, Fade((Color){ 210, 238, 255, 255 }, 0.20f * s));
-            }
-        }
-        /* 皿沿冰棱：外圈叠几段短弧 */
-        for (int i = 0; i < 10; ++i) {
-            float ang = (float)i * 36.0f + t * 2.0f;
-            float r0 = 105.0f;
-            Vector2 p0 = { dish.x + cosf(ang * DEG2RAD) * r0, dish.y + sinf(ang * DEG2RAD) * r0 };
-            Vector2 p1 = { dish.x + cosf((ang + 6.0f) * DEG2RAD) * (r0 + 4.0f),
-                           dish.y + sinf((ang + 6.0f) * DEG2RAD) * (r0 + 4.0f) };
-            DrawLineEx(p0, p1, 1.2f, Fade(WHITE, 0.30f * s));
-        }
-    } else if (env == ENV_LOW_LIGHT_PERIOD) {
-        /* 微光：整屏压暗一圈、培养皿只剩中心一小块可见光，蓝紫尘埃只在光锥里飘 */
-        DrawRectangle(0, 0, UI_W, UI_H, Fade(BLACK, 0.10f * s));
-        DrawRectangleGradientV((int)st.x, (int)st.y, (int)st.width, (int)st.height,
-                               Fade((Color){ 5, 8, 20, 255 }, 0.50f * s),
-                               Fade((Color){ 5, 8, 20, 255 }, 0.28f * s));
-        /* 光锥：从皿心向上散开的一束微光，让“光在衰减”有可见的边界 */
-        for (int i = 0; i < 5; ++i) {
-            float k = (float)i / 4.0f;
-            float w = 40.0f + 60.0f * k;
-            DrawRectangleGradientV((int)(dish.x - w * 0.5f), (int)(st.y + 60.0f), (int)w,
-                                   (int)(st.height - 90.0f),
-                                   Fade((Color){ 150, 170, 255, 255 }, 0.035f * s), BLANK);
-        }
-        DrawCircleGradient((int)dish.x, (int)dish.y, 120.0f,
-                           Fade((Color){ 10, 14, 34, 255 }, 0.30f * s), Fade(BLACK, 0.42f * s));
-        for (int i = 0; i < 40; ++i) {
-            unsigned int seed = (unsigned int)i * 41u + 3u;
-            float ang = hash01(seed) * 2.0f * PI + t * 0.10f;
-            float rad = 20.0f + hash01(seed + 19u) * 74.0f;
-            float y = st.y + 70.0f + hash01(seed + 71u) * (st.height - 110.0f);
-            Vector2 p = { dish.x + cosf(ang) * rad * 1.4f, y };
-            float r = 1.2f + 1.6f * hash01(seed + 31u);
-            DrawCircleV(p, r * 2.6f, Fade((Color){ 130, 150, 255, 255 }, 0.10f * s));
-            DrawCircleV(p, r, Fade((Color){ 190, 205, 255, 255 }, 0.42f * s));
-        }
-    } else if (env == ENV_TOXIC_BLOOM || env == ENV_SPORE_CLOUD) {
-        /* 毒潮：底栖绿雾 + 上浮气泡（气泡带一圈亮边，才不像绿色圆点） */
-        DrawRectangleGradientV((int)st.x, (int)st.y, (int)st.width, (int)st.height,
-                               BLANK, Fade(tint, 0.22f * s));
-        for (int i = 0; i < 26; ++i) {
-            unsigned int seed = (unsigned int)i * 23u + 11u;
-            float u = fmodf(hash01(seed) + t * (0.10f + 0.12f * hash01(seed + 5u)), 1.0f);
-            float x = st.x + 10.0f + hash01(seed + 47u) * (st.width - 20.0f) +
-                      sinf(t * 1.1f + (float)i) * 6.0f;
-            float y = st.y + st.height * (1.0f - u);
-            float r = 2.0f + 4.2f * hash01(seed + 83u);
-            DrawCircleV((Vector2){ x, y }, r, Fade(ui_color_mix(tint, BLACK, 0.30f), 0.20f * s));
-            DrawRing((Vector2){ x, y }, r * 0.86f, r * 1.02f, 0.0f, 360.0f, 22,
-                     Fade(ui_color_mix(tint, WHITE, 0.35f), 0.34f * s));
-            DrawCircleV((Vector2){ x - r * 0.3f, y - r * 0.35f }, r * 0.28f, Fade(WHITE, 0.20f * s));
-        }
-    } else if (env == ENV_METEOR_IMPACT) {
-        /* 陨石：持续尘幕（细颗粒向下压）+ 每 2.5 s 一道远空火痕 */
-        for (int i = 0; i < 70; ++i) {
-            unsigned int seed = (unsigned int)i * 31u + 13u;
-            float x = hash01(seed) * (float)UI_W + sinf(t * 0.6f + (float)i) * 10.0f;
-            float y = fmodf(hash01(seed + 29u) * (float)UI_H + t * 10.0f, (float)UI_H);
-            DrawCircleV((Vector2){ x, y }, 0.9f + 1.2f * hash01(seed + 67u),
-                        Fade((Color){ 210, 190, 170, 255 }, 0.22f * s));
-        }
-        float cyc = fmodf(t, 2.6f);
-        if (cyc < 0.55f) {
-            float k = cyc / 0.55f;
-            Vector2 a0 = { 60.0f + 180.0f * sinf(t * 3.0f), -30.0f };
-            Vector2 a1 = { a0.x + 240.0f, a0.y + 300.0f };
-            Vector2 head = { a0.x + (a1.x - a0.x) * k, a0.y + (a1.y - a0.y) * k };
-            DrawLineEx(a0, head, 2.2f, Fade((Color){ 255, 210, 150, 255 }, 0.45f * s * (1.0f - k)));
-            DrawCircleV(head, 2.4f, Fade((Color){ 255, 240, 205, 255 }, 0.70f * s * (1.0f - k)));
-        }
-        /* 坑口余温：皿底一圈暖光 */
-        DrawCircleGradient((int)dish.x, (int)(dish.y + 60.0f), 110.0f, Fade(tint, 0.12f * s), BLANK);
-    } else if (env == ENV_INDUSTRIAL_SMOG) {
-        /* 雾霾：横向灰褐霾团缓慢右移 + 煤烟颗粒，整体压灰压暗。
-           （旧写法用整宽矩形，会横穿左侧培养皿与右侧商店，面板边界被切出硬边） */
-        DrawRectangle(0, 0, UI_W, UI_H, Fade((Color){ 96, 86, 74, 255 }, 0.14f * s));
-        DrawRectangleGradientV((int)st.x, (int)st.y, (int)st.width, (int)st.height,
-                               Fade((Color){ 120, 106, 88, 255 }, 0.10f * s), BLANK);
-        for (int i = 0; i < 5; ++i) {
-            /* 中心与半径都收在展台内：霾团不越界，左侧培养皿和右侧商店就不会被糊一层椭圆 */
-            float cx = st.x + 104.0f + fmodf(t * 9.0f + (float)i * 118.0f, st.width - 208.0f);
-            float cy = st.y + 58.0f + (float)i * 44.0f + sinf(t * 0.45f + (float)i) * 5.0f;
-            DrawEllipse((int)cx, (int)cy, 88.0f, 26.0f, Fade((Color){ 170, 150, 126, 255 }, 0.13f * s));
-            DrawEllipse((int)cx, (int)(cy + 7.0f), 52.0f, 15.0f,
-                        Fade((Color){ 150, 132, 110, 255 }, 0.12f * s));
-        }
-        for (int i = 0; i < 56; ++i) {
-            unsigned int seed = (unsigned int)i * 19u + 7u;
-            float x = fmodf(hash01(seed) * (float)UI_W + t * 22.0f, (float)UI_W);
-            float y = hash01(seed + 37u) * (float)UI_H + sinf(t * 0.7f + (float)i) * 4.0f;
-            float r = 1.0f + 1.8f * hash01(seed + 59u);
-            DrawCircleV((Vector2){ x, y }, r, Fade((Color){ 120, 108, 96, 255 }, 0.34f * s));
-            DrawCircleV((Vector2){ x, y }, r * 2.2f, Fade((Color){ 120, 108, 96, 255 }, 0.08f * s));
-        }
+    if (ua_environment_is_crisis(env)) {
+        wx_crisis(&w);
     } else {
-        /* 富氧 / 太阳耀斑等：气泡式微光，不做强天气，避免所有事件长得一样 */
-        for (int i = 0; i < 22; ++i) {
-            unsigned int seed = (unsigned int)i * 43u + 17u;
-            float u = fmodf(hash01(seed) + t * 0.12f, 1.0f);
-            Vector2 p = { st.x + hash01(seed + 23u) * st.width,
-                          st.y + st.height * (1.0f - u) };
-            DrawRing(p, 2.0f, 3.0f, 0.0f, 360.0f, 16, Fade(tint, 0.22f * s));
+        w.s *= 0.92f;          /* 正面事件比危机更轻，避免抢走生物本体的视线 */
+        wx_calm(&w);
+    }
+}
+
+/* 环境徽：展台标题行的一枚小天气符号。39 个事件原先只有一行文字，
+ * 展台本身分辨不出"现在是什么天气"，同族事件也就只有颜色差。
+ * 只画线条与圆，任何尺寸下都不会糊成一团。 */
+static void env_emblem(int env, Vector2 c, float r, Color col, float t)
+{
+    int fam = weather_family(env);
+    switch (fam) {
+    case WXF_HEAT: {
+        for (int i = 0; i < 3; ++i) {
+            float x = c.x + ((float)i - 1.0f) * r * 0.52f;
+            DrawLineEx((Vector2){ x, c.y + r * 0.62f },
+                       (Vector2){ x + sinf(t * 1.4f + (float)i) * r * 0.18f, c.y - r * 0.62f },
+                       1.2f, Fade(col, 0.85f));
         }
+        DrawCircleV((Vector2){ c.x, c.y + r * 0.80f }, r * 0.20f, Fade(col, 0.95f));
+        break;
+    }
+    case WXF_COLD:
+    case WXF_COLD_CALM: {
+        for (int i = 0; i < 3; ++i) {
+            float ang = (float)i * PI / 3.0f + t * 0.2f;
+            Vector2 a = { c.x - cosf(ang) * r * 0.86f, c.y - sinf(ang) * r * 0.86f };
+            Vector2 b = { c.x + cosf(ang) * r * 0.86f, c.y + sinf(ang) * r * 0.86f };
+            DrawLineEx(a, b, 1.2f, Fade(col, 0.88f));
+        }
+        DrawCircleV(c, r * 0.16f, Fade(col, 0.95f));
+        break;
+    }
+    case WXF_TOXIN:
+    case WXF_SPORE: {
+        DrawCircleV((Vector2){ c.x, c.y + r * 0.24f }, r * 0.44f, Fade(col, 0.80f));
+        DrawLineEx((Vector2){ c.x - r * 0.32f, c.y + r * 0.20f },
+                   (Vector2){ c.x, c.y - r * 0.82f }, 1.6f, Fade(col, 0.80f));
+        DrawLineEx((Vector2){ c.x + r * 0.32f, c.y + r * 0.20f },
+                   (Vector2){ c.x, c.y - r * 0.82f }, 1.6f, Fade(col, 0.80f));
+        break;
+    }
+    case WXF_RADIATION: {
+        /* 三叶辐射符号（三根短棒 + 外圈），比"三根长针"更像图标 */
+        DrawCircleV(c, r * 0.15f, Fade(col, 0.95f));
+        for (int i = 0; i < 3; ++i) {
+            float ang = -PI * 0.5f + (float)i * (2.0f * PI / 3.0f);
+            Vector2 a = { c.x + cosf(ang) * r * 0.34f, c.y + sinf(ang) * r * 0.34f };
+            Vector2 b = { c.x + cosf(ang) * r * 0.80f, c.y + sinf(ang) * r * 0.80f };
+            DrawLineEx(a, b, 2.8f, Fade(col, 0.85f));
+        }
+        DrawRing(c, r * 0.88f, r * 0.98f, 0.0f, 360.0f, 22, Fade(col, 0.35f));
+        break;
+    }
+    case WXF_DUST: {
+        for (int i = 0; i < 3; ++i) {
+            float y = c.y + ((float)i - 1.0f) * r * 0.42f;
+            DrawLineEx((Vector2){ c.x - r * 0.80f, y }, (Vector2){ c.x + r * 0.80f, y },
+                       1.2f, Fade(col, 0.55f + 0.15f * (float)i));
+        }
+        DrawCircleV((Vector2){ c.x + r * 0.30f, c.y - r * 0.62f }, r * 0.14f, Fade(col, 0.85f));
+        break;
+    }
+    case WXF_SMOG: {
+        DrawCircleV((Vector2){ c.x, c.y + r * 0.12f }, r * 0.60f, Fade(col, 0.28f));
+        for (int i = 0; i < 3; ++i) {
+            float y = c.y + ((float)i - 1.0f) * r * 0.40f;
+            DrawLineEx((Vector2){ c.x - r * 0.76f, y }, (Vector2){ c.x + r * 0.76f, y },
+                       1.4f, Fade(col, 0.70f));
+        }
+        break;
+    }
+    case WXF_DIM: {
+        DrawRing(c, r * 0.50f, r * 0.64f, 0.0f, 360.0f, 24, Fade(col, 0.75f));
+        for (int i = 0; i < 4; ++i) {
+            float ang = (float)i * PI * 0.5f + PI * 0.25f;
+            DrawLineEx((Vector2){ c.x + cosf(ang) * r * 0.96f, c.y + sinf(ang) * r * 0.96f },
+                       (Vector2){ c.x + cosf(ang) * r * 0.70f, c.y + sinf(ang) * r * 0.70f },
+                       1.2f, Fade(col, 0.70f));
+        }
+        break;
+    }
+    case WXF_LOCK: {
+        DrawRectangleLinesEx((Rectangle){ c.x - r * 0.62f, c.y - r * 0.62f,
+                                          r * 1.24f, r * 1.24f }, 1.2f, Fade(col, 0.75f));
+        DrawLineEx((Vector2){ c.x - r * 0.66f, c.y + r * 0.66f },
+                   (Vector2){ c.x + r * 0.66f, c.y - r * 0.66f }, 1.4f, Fade(col, 0.85f));
+        break;
+    }
+    case WXF_VENT: {
+        for (int i = 0; i < 2; ++i) {
+            float x = c.x + ((float)i - 0.5f) * r * 0.50f;
+            DrawLineEx((Vector2){ x, c.y + r * 0.70f },
+                       (Vector2){ x + sinf(t * 1.2f + (float)i * 2.0f) * r * 0.24f,
+                                  c.y - r * 0.64f }, 1.2f, Fade(col, 0.82f));
+        }
+        DrawLineEx((Vector2){ c.x - r * 0.76f, c.y + r * 0.84f },
+                   (Vector2){ c.x + r * 0.76f, c.y + r * 0.84f }, 1.4f, Fade(col, 0.60f));
+        break;
+    }
+    case WXF_WARM: {
+        DrawCircleV(c, r * 0.38f, Fade(col, 0.90f));
+        for (int i = 0; i < 8; ++i) {
+            float ang = (float)i * PI * 0.25f + t * 0.3f;
+            DrawLineEx((Vector2){ c.x + cosf(ang) * r * 0.58f, c.y + sinf(ang) * r * 0.58f },
+                       (Vector2){ c.x + cosf(ang) * r * 0.90f, c.y + sinf(ang) * r * 0.90f },
+                       1.2f, Fade(col, 0.80f));
+        }
+        break;
+    }
+    case WXF_OXY:
+    case WXF_UPWELL: {
+        for (int i = 0; i < 3; ++i) {
+            float x = c.x + ((float)i - 1.0f) * r * 0.44f;
+            float y = c.y + r * 0.52f - (float)i * r * 0.10f;
+            DrawRing((Vector2){ x, y }, r * 0.15f, r * 0.23f, 0.0f, 360.0f, 16, Fade(col, 0.80f));
+        }
+        DrawLineEx((Vector2){ c.x - r * 0.68f, c.y - r * 0.78f },
+                   (Vector2){ c.x + r * 0.68f, c.y - r * 0.78f }, 1.2f, Fade(col, 0.60f));
+        break;
+    }
+    case WXF_CURRENT: {
+        for (int i = 0; i < 2; ++i) {
+            float base = c.y + ((float)i - 0.5f) * r * 0.58f;
+            Vector2 prev = { c.x - r * 0.82f, base };
+            for (int k = 1; k <= 8; ++k) {
+                float u = (float)k / 8.0f;
+                Vector2 p = { c.x - r * 0.82f + u * r * 1.64f,
+                              base + sinf(u * 6.0f + t * 1.2f + (float)i) * r * 0.20f };
+                DrawLineEx(prev, p, 1.2f, Fade(col, 0.80f));
+                prev = p;
+            }
+        }
+        break;
+    }
+    case WXF_GENE: {
+        for (int i = 0; i < 2; ++i) {
+            float ph = (float)i * PI;
+            Vector2 prev = { c.x, c.y - r * 0.82f };
+            for (int k = 1; k <= 6; ++k) {
+                float u = (float)k / 6.0f;
+                Vector2 p = { c.x + sinf(u * 6.3f + t + ph) * r * 0.44f,
+                              c.y - r * 0.82f + u * r * 1.64f };
+                DrawLineEx(prev, p, 1.3f, Fade(col, 0.85f));
+                prev = p;
+            }
+        }
+        for (int k = 0; k < 3; ++k) {
+            float u = 0.2f + (float)k * 0.3f;
+            float dx = sinf(u * 6.3f + t) * r * 0.44f;
+            DrawLineEx((Vector2){ c.x - dx, c.y - r * 0.82f + u * r * 1.64f },
+                       (Vector2){ c.x + dx, c.y - r * 0.82f + u * r * 1.64f }, 1.0f,
+                       Fade(col, 0.45f));
+        }
+        break;
+    }
+    case WXF_STELLAR: {
+        for (int i = 0; i < 3; ++i) {
+            float off = ((float)i - 1.0f) * r * 0.50f;
+            DrawLineEx((Vector2){ c.x - r * 0.70f + off, c.y + r * 0.70f },
+                       (Vector2){ c.x + r * 0.70f + off, c.y - r * 0.70f }, 1.2f,
+                       Fade(col, 0.75f - 0.12f * (float)i));
+        }
+        break;
+    }
+    case WXF_STILL: {
+        DrawRing(c, r * 0.28f, r * 0.34f, 0.0f, 360.0f, 20, Fade(col, 0.60f));
+        DrawRing(c, r * 0.56f, r * 0.62f, 0.0f, 360.0f, 24, Fade(col, 0.40f));
+        DrawRing(c, r * 0.84f, r * 0.90f, 0.0f, 360.0f, 26, Fade(col, 0.22f));
+        break;
+    }
+    case WXF_SEASON: {
+        DrawEllipse((int)c.x, (int)c.y + (int)(r * 0.1f), r * 0.50f, r * 0.26f, Fade(col, 0.75f));
+        DrawLineEx((Vector2){ c.x - r * 0.50f, c.y + r * 0.1f },
+                   (Vector2){ c.x + r * 0.50f, c.y + r * 0.1f }, 1.0f, Fade(COL_BG_DEEP, 0.55f));
+        DrawLineEx((Vector2){ c.x - r * 0.90f, c.y - r * 0.54f },
+                   (Vector2){ c.x + r * 0.18f, c.y - r * 0.54f }, 1.2f, Fade(col, 0.45f));
+        break;
+    }
+    default:
+        DrawCircleV(c, r * 0.40f, Fade(col, 0.80f));
+        break;
     }
 }
 
@@ -3782,19 +4648,21 @@ static void draw_crisis_fx(const GameState *game, const UIState *S)
         DrawRectangle(0, 0, UI_W, UI_H, Fade(tint, 0.26f * S->crisis_flash));
     }
 
+    int fam = weather_family(env);
+
     if (env == ENV_METEOR_IMPACT) {
         /* 陨石：从画面上方斜砸向培养皿的火痕 + 一圈冲击波 */
         Vector2 c = { 194.0f, 322.0f };
         for (int i = 0; i < 64; ++i) {
             unsigned int seed = (unsigned int)i * 17u + 3u;
             float h1 = hash01(seed), h2 = hash01(seed + 91u), h3 = hash01(seed + 173u);
-            Vector2 start = { h1 * (float)UI_W, -60.0f - h2 * 260.0f };
-            Vector2 dir = { c.x - start.x, c.y - start.y };
+            Vector2 startp = { h1 * (float)UI_W, -60.0f - h2 * 260.0f };
+            Vector2 dir = { c.x - startp.x, c.y - startp.y };
             float len = sqrtf(dir.x * dir.x + dir.y * dir.y) + 0.001f;
             dir.x /= len; dir.y /= len;
             /* 起始就推进 35%：否则刚触发的那几帧火痕还全在画面外，玩家看不到 */
             float travel = (0.35f + 0.65f * (1.0f - a)) * len;
-            Vector2 head = { start.x + dir.x * travel, start.y + dir.y * travel };
+            Vector2 head = { startp.x + dir.x * travel, startp.y + dir.y * travel };
             float sl = 60.0f + 110.0f * h3;
             Vector2 tail = { head.x - dir.x * sl, head.y - dir.y * sl };
             DrawLineEx(tail, head, 1.0f + 2.4f * h3, Fade((Color){ 255, 196, 120, 255 }, 0.62f * a));
@@ -3804,19 +4672,30 @@ static void draw_crisis_fx(const GameState *game, const UIState *S)
         DrawRing(c, rr, rr + 3.0f, 0.0f, 360.0f, 72, Fade(tint, 0.55f * a));
         DrawRing(c, rr * 0.62f, rr * 0.62f + 2.0f, 0.0f, 360.0f, 64, Fade(tint, 0.35f * a));
         ui_glow(c, 180.0f * (0.6f + 0.4f * a), tint, 0.30f * a);
-    } else if (env == ENV_SOLAR_FLARE) {
-        /* 太阳耀斑：右上角放射光条 */
-        Vector2 c = { UI_W - 120.0f, -40.0f };
-        for (int i = 0; i < 18; ++i) {
-            float ang = PI * 0.5f + (float)i * (PI * 0.5f / 18.0f);
-            float r0 = 90.0f, r1 = 520.0f * (0.5f + 0.5f * a);
-            Vector2 p0 = { c.x + cosf(ang) * r0, c.y + sinf(ang) * r0 };
-            Vector2 p1 = { c.x + cosf(ang) * r1, c.y + sinf(ang) * r1 };
-            DrawLineEx(p0, p1, 2.0f, Fade(tint, 0.13f * a));
+    } else if (fam == WXF_RADIATION) {
+        /* 辐射族：真太阳耀斑（31 号）从右上打光，紫外线 / 磁暴 / 辐射尘暴从皿心炸出一圈辐条。
+           8 号 ENV_SOLAR_FLARE 在规则表里其实是「热泉涌动」（正面事件），不再走这里。 */
+        bool from_corner = (env == ENV_SOLAR_STORM);
+        Vector2 src = from_corner ? (Vector2){ UI_W - 120.0f, -40.0f }
+                                  : (Vector2){ 194.0f, 322.0f };
+        int spokes = from_corner ? 18 : 12;
+        float span = from_corner ? PI * 0.5f : 2.0f * PI;
+        float base = from_corner ? PI * 0.5f : 0.0f;
+        for (int i = 0; i < spokes; ++i) {
+            float ang = base + (float)i * (span / (float)spokes) + t * 0.4f;
+            float r0 = 40.0f;
+            float r1 = 300.0f + 220.0f * (1.0f - a);
+            DrawLineEx((Vector2){ src.x + cosf(ang) * r0, src.y + sinf(ang) * r0 },
+                       (Vector2){ src.x + cosf(ang) * r1, src.y + sinf(ang) * r1 },
+                       2.0f, Fade(tint, 0.13f * a));
         }
-        ui_glow(c, 300.0f, tint, 0.30f * a);
-    } else if (env == ENV_TOXIC_BLOOM) {
-        /* 毒潮：慢慢爬上来的绿雾，从画面下沿往中间蔓延 */
+        if (!from_corner) {
+            float rr = 30.0f + (1.0f - a) * 260.0f;
+            DrawRing(src, rr, rr + 2.5f, 0.0f, 360.0f, 72, Fade(tint, 0.40f * a));
+        }
+        ui_glow(src, 300.0f, tint, 0.30f * a);
+    } else if (fam == WXF_TOXIN) {
+        /* 毒族：慢慢爬上来的毒雾，从画面下沿往中间蔓延 */
         for (int i = 0; i < 5; ++i) {
             float y = (float)UI_H - 40.0f - (float)i * 46.0f - (1.0f - a) * 60.0f;
             float wob = sinf(t * 1.6f + (float)i) * 8.0f;
@@ -3824,8 +4703,8 @@ static void draw_crisis_fx(const GameState *game, const UIState *S)
             DrawCircleV((Vector2){ 180.0f + (float)i * 260.0f + wob, y }, 120.0f,
                         Fade(tint, 0.06f * a));
         }
-    } else if (env == ENV_GLOBAL_COOLING) {
-        /* 骤冷：斜向飘落的冰晶 */
+    } else if (fam == WXF_COLD) {
+        /* 冷族：斜向飘落的冰晶 */
         for (int i = 0; i < 60; ++i) {
             unsigned int seed = (unsigned int)i * 23u + 7u;
             float x = hash01(seed) * (float)UI_W + t * 26.0f;
@@ -3833,8 +4712,23 @@ static void draw_crisis_fx(const GameState *game, const UIState *S)
             float r = 1.0f + 1.6f * hash01(seed + 83u);
             DrawCircleV((Vector2){ fmodf(x, (float)UI_W), y }, r, Fade(tint, 0.5f * a));
         }
+    } else if (fam == WXF_LOCK) {
+        /* 封锁族：一道内框从外向里收 —— 读作"被围住"，不是"被砍" */
+        float inset = 8.0f + 40.0f * (1.0f - a);
+        DrawRectangleLinesEx((Rectangle){ 388.0f + inset, 148.0f + inset,
+                                          516.0f - inset * 2.0f, 284.0f - inset * 2.0f },
+                             2.0f, Fade(tint, 0.45f * a));
+        ui_glow((Vector2){ 646.0f, 290.0f }, 200.0f, tint, 0.16f * a);
+    } else if (fam == WXF_HEAT) {
+        /* 热族（变暖 / 甲烷 / 干旱 / 超级火山）：向外扩散的热浪环 */
+        for (int i = 0; i < 5; ++i) {
+            float rr = 220.0f + (float)i * 80.0f + (1.0f - a) * 150.0f;
+            DrawRing((Vector2){ 194.0f, 322.0f }, rr, rr + 2.0f, 0.0f, 360.0f, 72,
+                     Fade(tint, 0.12f * a));
+        }
+        ui_glow((Vector2){ 194.0f, 322.0f }, 260.0f, tint, 0.14f * a);
     } else {
-        /* 其它危机（变暖 / 富氧 / 低光 / 其它）：轻微热浪脉冲 */
+        /* 其余（雾霾 / 微光 / 尘埃）：一圈轻脉冲，避免所有事件长得一样 */
         for (int i = 0; i < 4; ++i) {
             float rr = 260.0f + (float)i * 90.0f + (1.0f - a) * 160.0f;
             DrawRing((Vector2){ 194.0f, 322.0f }, rr, rr + 2.0f, 0.0f, 360.0f, 72,
