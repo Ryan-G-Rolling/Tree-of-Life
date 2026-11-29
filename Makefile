@@ -223,10 +223,14 @@ build/test_click_feedback.exe: tests/test_click_feedback.c $(filter-out build/sr
 test-ui: build/test_click_feedback.exe
 	$(call RUN_EXE,build/test_click_feedback.exe)
 
-# Only reachable production layout sections are linked; no drawing backend needed.
+# Only reachable production layout sections are linked.
 # PE/MinGW retains drawing references that ELF --gc-sections can discard.
 LAYOUT_SRC := tests/test_ui_layout.c $(CORE_SRC) $(filter-out src/main.c,$(UI_SRC))
-ifeq ($(OS),Windows_NT)
+# 按「目标三元组」判断要不要链 raylib，而不是按 $(OS)：
+# Git Bash 里必须 `OS=Unix mingw32-make`（让 mkdir/rm 走 POSIX 语法），
+# 那时 $(OS) 是 Unix，但产物仍是 PE，只给 -lm 会缺 TextFormat/DrawTexturePro 等符号。
+TRIPLE := $(shell $(CC) -dumpmachine)
+ifneq (,$(findstring mingw,$(TRIPLE)))
 LAYOUT_LIBS = $(LIBS)
 else
 LAYOUT_LIBS = -lm

@@ -944,3 +944,42 @@ gameplay + codex 全过；`test-layout` 10 组全过。4K 核对 `shot_04d`（�
 - `include/ui_glyphs.h` 重生成至 1679 字形；README 更新说明。`tests/test_codex.c` 覆盖全部 546 条科普非空、三至四句、长度上限与非法 ID 查找。
 - 验证：make test 全部通过（28 组 / 130,907 项规则、36 接线、集成、模拟 60 分钟、gameplay、codex）；test-layout 10 组通过；screens.c/codex.c 严格语法检查通过；生成器幂等检查通过。未运行图形窗口或重拍截图，未构建 Windows exe，现有旧程序需重新编译才能显示改动。
 - 收尾：清除本轮 build/、tools/__pycache__/、/tmp 下临时改写脚本与测试日志；保留构建依赖。本条随改动提交并推送 origin/main，未改游戏数值与存档。
+
+## 2026-11-29 晚 · 同步三提交：图鉴详情卡重新配平 + 构建判断修正（C 界面层）
+
+**同步**：`f698ace..a64869b` 三个提交，均为我的后继提交，直接快进。
+
+- `d9a62fb` / `3116b4b`（CI）：`test-layout` 在无头 Linux 上链接、测试可执行文件路径按 cmd 规范化；
+  其中 `screens_mut_list_scroll_target` 的命中判定从 `CheckCollisionPointRec` 换成手写区间比较
+  （左闭右闭，与 raylib 语义一致），`test-layout` 的滚轮用例照旧通过。
+- `a64869b`（B）：图鉴科普从「约 100 字一段」改成「三句话 60–85 字」，并加「科普小知识」小标题，
+  正文起点 316 → 338。
+
+**问题**：正文只剩 3 行，而卡片仍按 8 行预留 → 正文下方空出 240 px，整张卡看着像没画完
+（这一处在上一轮就被记为「详情弹层右下方一大块空白」，这次内容变短后更明显）。
+
+**改动**
+
+- `codex_detail_rect()`：480×580 @ y=70 → 480×520 @ y=100（竖直居中，上下各 100）。
+- 大图 176 → 206；生物半径从写死的 66 改成 `art.height * 0.37f`（跟着画框走，四周不留空环）；
+  光晕 100 → 104。引号小字 246→276、标签 288→318、小标题 312→342、正文 338→364。
+- 正文行数上限 8 → 4：最长 83 字按 424 px 宽 ≈ 3 行；`test_codex` 已把科普长度锁在 120 字
+  （≈4 行 × 31 字），正好与这个上限对齐，不必改动 B 的断言。
+- 未发现条目（剪影 + 「?」）没有正文，按 520 会再空一块；但列表里未发现格子是禁用态
+  （`btn_add(... enabled=codex_found(...))`，`ui.c` 对 disabled 不派发点击），玩家点不进去，
+  那条分支只走调试，故不为它做自适应。
+- 新增 `ui_debug_set_codex_detail(kind, id)`（ui.c + ui_internal.h），截图用；新增样张
+  `shot_04e_codex_mut_detail.png`（挑科普最长的突变，83 字 ≈ 3 行）。
+- **构建修正**：`test-layout` 的链接库判断原本用 `ifeq ($(OS),Windows_NT)`，而 Git Bash 必须
+  `OS=Unix mingw32-make`（POSIX 的 mkdir/rm），于是 PE 产物只链 `-lm`，缺 `TextFormat` /
+  `DrawTexturePro` 等符号，直接链接失败。改为 `TRIPLE := $(shell $(CC) -dumpmachine)`，
+  含 `mingw` 就链 `$(LIBS)`；Linux CI 仍走 `-lm`。
+
+**验证**
+
+- 0 warning / 0 error；`make test` 28 组 130,907 项 + 36 项接线 + 集成 + 60 分钟回归 +
+  gameplay + codex 全过；`test-layout` 10 组（含 390 张详情卡导航）与 `test-ui` 25 次点击通过。
+- 4K 核对：`shot_04d` 正文 3 行、「科普小知识」与正文间距 22 px、末行到按钮约 40 px；
+  生物主体上下各留 45–50 px 未贴边；`shot_04e` 纹章居中不裁边、正文 3 行不压按钮。
+- 截图 34 → 35（新增 `shot_04e`），仅替换实质变化的 `shot_04d`（其余 33 张差异 <0.002，
+  为动画相位噪声）。

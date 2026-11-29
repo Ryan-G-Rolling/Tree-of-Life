@@ -985,6 +985,12 @@ bool ui_debug_map_button(int id, int target, int option, GameAction *out)
 }
 
 void ui_debug_set_codex_tab(int tab) { g_ui.codex_tab = tab; }
+void ui_debug_set_codex_detail(int kind, int id)
+{
+    g_ui.overlay = UI_OVL_CODEX_DETAIL;
+    g_ui.codex_detail_kind = kind;
+    g_ui.codex_detail_id = id;
+}
 void ui_debug_set_keep_parent(int v) { g_ui.keep_parent = v; }
 void ui_debug_set_store_tab(int tab) { g_ui.store_tab = tab; }
 void ui_debug_set_info_tab(int tab) { g_ui.info_tab = tab; }

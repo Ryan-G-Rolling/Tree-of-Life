@@ -4172,7 +4172,10 @@ static Rectangle codex_panel_rect(int tab, int achievement_count)
 
 static Rectangle codex_detail_rect(void)
 {
-    return (Rectangle){ 400.0f, 70.0f, 480.0f, 580.0f };
+    /* 科普改成三句话（最长 83 字≈3 行）之后，按 8 行预留的 580 高会在正文下方
+     * 空出 240 px，看着像内容没画完。改成 520 并竖直居中：正文 3~4 行时，
+     * 正文末行到「返回图鉴」之间约留 40 px，既不满也不空。 */
+    return (Rectangle){ 400.0f, 100.0f, 480.0f, 520.0f };
 }
 
 static bool codex_found(const GameState *game, int kind, int id);
@@ -5076,7 +5079,7 @@ static void draw_codex_detail(const GameState *game, const UIState *S)
     ui_panel(panel, R_PANEL, COL_PANEL, Fade(accent, 0.6f));
     ui_text_strong(found ? entry->name : "未发现", panel.x + 24.0f, panel.y + 20.0f,
                    F_TITLE, COL_TEXT);
-    Rectangle art = { panel.x + 20.0f, panel.y + 62.0f, panel.width - 40.0f, 176.0f };
+    Rectangle art = { panel.x + 20.0f, panel.y + 62.0f, panel.width - 40.0f, 206.0f };
     ui_panel(art, R_CARD, COL_BG_DEEP, Fade(accent, 0.25f));
     Vector2 center = { art.x + art.width * 0.5f, art.y + art.height * 0.5f };
     int dhab = HABITAT_HYDROTHERMAL;
@@ -5090,9 +5093,11 @@ static void draw_codex_detail(const GameState *game, const UIState *S)
             habitat_draw(art, dhab, S->time, 0.72f);
             ui_clip_end();
         }
-        ui_glow(center, 100.0f, accent, 0.25f);
+        ui_glow(center, 104.0f, accent, 0.25f);
         if (is_species)
-            draw_organism_in(art, center, 66.0f, S->codex_detail_id,
+            /* 半径跟着画框走：画框从 176 长到 206，生物也放大一档，
+             * 否则四周会空出一圈生境背景，主体显得比展台上小。 */
+            draw_organism_in(art, center, art.height * 0.37f, S->codex_detail_id,
                              ua_species_stage(S->codex_detail_id),
                              ecology_color(S->codex_detail_id), S->time, true, true, 1.0f);
         else
@@ -5106,18 +5111,20 @@ static void draw_codex_detail(const GameState *game, const UIState *S)
         } else {
             snprintf(tag, sizeof(tag), "%s", is_species ? "物种图鉴" : "突变图鉴");
         }
-        ui_text_center(tag, panel.x + panel.width * 0.5f, panel.y + 288.0f, F_CAPTION, accent);
+        ui_text_center(tag, panel.x + panel.width * 0.5f, panel.y + 318.0f, F_CAPTION, accent);
     }
     draw_codex_tagline(found ? entry->tagline : "继续探索，故事还在前面。",
-                       (Rectangle){ panel.x + 28.0f, panel.y + 246.0f, panel.width - 56.0f, 0.0f });
+                       (Rectangle){ panel.x + 28.0f, panel.y + 276.0f, panel.width - 56.0f, 0.0f });
     if (found) {
         const char *sci = codex_science((CodexKind)S->codex_detail_kind, S->codex_detail_id);
         if (sci && sci[0]) {
-            ui_text("科普小知识", panel.x + 28.0f, panel.y + 312.0f, F_CAPTION, accent);
-            char rows[8][192];
-            int n = wrap_text_limited(sci, panel.width - 56.0f, F_BODY, 8, rows);
+            ui_text("科普小知识", panel.x + 28.0f, panel.y + 342.0f, F_CAPTION, accent);
+            /* 三句话最长 83 字，按 424 px 宽约 3 行；给 4 行余量就够，
+             * 不必按满屏 8 行预留（预留的那 4 行正是底部空白的来源）。 */
+            char rows[4][192];
+            int n = wrap_text_limited(sci, panel.width - 56.0f, F_BODY, 4, rows);
             for (int i = 0; i < n; ++i)
-                ui_text(rows[i], panel.x + 28.0f, panel.y + 338.0f + (float)i * 21.0f,
+                ui_text(rows[i], panel.x + 28.0f, panel.y + 364.0f + (float)i * 21.0f,
                         F_BODY, COL_TEXT);
         }
     }

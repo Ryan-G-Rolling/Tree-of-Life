@@ -369,6 +369,8 @@ bool screens_line_start_forbidden(const char *utf8_char);
 /* 调试/截图用：强制切到某个页面或弹层（只在 --shot 模式下由 main.c 调用） */
 void ui_debug_force(UiScreen screen, UiOverlay overlay);
 void ui_debug_set_codex_tab(int tab);
+/* 截图用：直接打开某张图鉴详情卡（kind 0=物种 1=突变），不必先点进列表 */
+void ui_debug_set_codex_detail(int kind, int id);
 void ui_debug_set_keep_parent(int v);
 void ui_debug_set_store_tab(int tab);
 void ui_debug_set_info_tab(int tab);

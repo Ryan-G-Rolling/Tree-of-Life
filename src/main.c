@@ -589,6 +589,22 @@ static void capture_screen(const GameState *base, const char *first_file)
         }
     }
 
+    /* 图鉴详情（突变）：纹章 + 三句科普。挑科普最长的那条（83 字 ≈ 3 行），
+     * 用来核对四行上限与「返回图鉴」之间的间距 —— 这类卡此前没有 4K 样张。 */
+    {
+        int probe = 0, best_len = -1;
+        for (int i = 0; i < codex_count(CODEX_MUTATION); ++i) {
+            const char *sci = codex_science(CODEX_MUTATION, i);
+            int n = sci ? (int)strlen(sci) : 0;
+            if (n > best_len) { best_len = n; probe = i; }
+        }
+        game.run.discovered_mutations[probe] = true;
+        game.legacy.codex_mutations[probe] = true;
+        ui_debug_set_codex_detail(CODEX_MUTATION, probe);
+        ui_debug_capture(&game, "shot_04e_codex_mut_detail.png");
+        ui_debug_force(UI_SCREEN_MAIN, UI_OVL_CODEX);
+    }
+
     ui_debug_force(UI_SCREEN_MAIN, UI_OVL_TREE);
     ui_debug_capture(&game, "shot_05_tree.png");
 
@@ -729,5 +745,5 @@ static void capture_screen(const GameState *base, const char *first_file)
     /* 生境样张：8 种大环境并排，核对"每个阶段站在什么地上" */
     ui_debug_capture_habitats("shot_11_habitats.png");
 
-    TraceLog(LOG_INFO, "shot capture done: 34 frames");
+    TraceLog(LOG_INFO, "shot capture done: 35 frames");
 }
