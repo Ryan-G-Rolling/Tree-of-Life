@@ -5853,7 +5853,10 @@ MutListScroll screens_mut_list_scroll_target(const GameState *game, Vector2 m)
     if (slots > MAX_ACTIVE_SPECIES) slots = MAX_ACTIVE_SPECIES;
     for (int si = 0; si < slots; ++si) {
         Rectangle grid = mut_grid_rect(mut_box_rect(game, si));
-        if (!CheckCollisionPointRec(m, grid)) continue;
+        /* Keep layout hit testing independent of the drawing backend.
+         * Inclusive edges match raylib's CheckCollisionPointRec. */
+        if (!(m.x >= grid.x && m.x <= grid.x + grid.width &&
+              m.y >= grid.y && m.y <= grid.y + grid.height)) continue;
         int rows = (mut_owned_count(&game->run.active_species[si]) + MUT_GRID_COLS - 1) / MUT_GRID_COLS;
         int vis = (int)(grid.height / MUT_GRID_ROW_H);
         if (vis < 1) vis = 1;

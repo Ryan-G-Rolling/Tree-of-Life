@@ -920,3 +920,12 @@ ATP 产率，k 只数门票卡，地板 3 秒产率）。ATP 不够时只弹一�
 gameplay + codex 全过；`test-layout` 10 组全过。4K 核对 `shot_04d`（四行正文无一行以标点开头）、
 `shot_02_mutation`（突变卡 14 项效果折两行、未越框）。截图数量仍 34 张，只替换这两张
 （其余 8 张差异 < 0.002，是渲染亚像素噪声，未提交）。
+
+## 2026-11-29 · Codex · 修复跨平台 CI
+
+- 原因：GitHub Actions Windows 核心测试以 MSYS sh 执行 cmd 的 `if not exist`，Linux 布局测试误链接 Windows 图形库；去掉图形库后又暴露滚轮命中函数直接依赖 raylib。
+- `Makefile`：Windows 明确选择 cmd.exe /c；布局链接库按平台选择（Windows 保留 raylib 与系统库，Linux 仅 libm）；普通与 sanitizer 布局目标共用生产源码列表，含 habitat.c。
+- `src/screens.c`：滚轮网格命中改为自包含的矩形边界比较，保留 raylib 的包含边界语义，不再需要绘图后端才能测试布局。
+- 本地验证：严格核心测试 28 组 / 130,907 项、36 项接线、集成与模拟 60 分钟、gameplay、codex 通过；全部 UI 源码（含 habitat.c）严格语法检查通过；普通和 ASan/UBSan 布局 10 组通过；核心 ASan/UBSan 通过。容器 ptrace 不支持 LeakSanitizer，本地以 ASAN_OPTIONS=detect_leaks=0 运行，未更改 CI 的 sanitizer 配置。
+- 同步：本条随修复提交推送 origin/main，远端 Windows / Linux 的最终状态以该提交的 Actions 为准。
+- 收尾：清理本轮 build/ 与 /tmp/tof-*.log；下载的 raylib 5.5 头文件作为构建依赖保留。未改游戏数值与试玩交付物。

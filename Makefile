@@ -62,6 +62,9 @@ TEST_FLAGS  := -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 $(INC)
 
 # Windows 下没有 sh.exe，`mkdir -p` / `rm -rf` 会直接失败；按平台切换命令
 ifeq ($(OS),Windows_NT)
+# MinGW make can discover MSYS sh.exe; the recipes below use cmd syntax.
+SHELL := cmd.exe
+.SHELLFLAGS := /c
 MKDIR_P  = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
 CLEAN_CMD = if exist build rmdir /s /q build & if exist $(TARGET) del /q $(TARGET) & del /q shot_*.png 2>nul & exit /b 0
 EMB_COPY = copy /y
@@ -219,16 +222,23 @@ test-ui: build/test_click_feedback.exe
 	build/test_click_feedback.exe
 
 # Only reachable production layout sections are linked; no drawing backend needed.
+# PE/MinGW retains drawing references that ELF --gc-sections can discard.
+LAYOUT_SRC := tests/test_ui_layout.c $(CORE_SRC) $(filter-out src/main.c,$(UI_SRC))
+ifeq ($(OS),Windows_NT)
+LAYOUT_LIBS = $(LIBS)
+else
+LAYOUT_LIBS = -lm
+endif
 .PHONY: test-layout
-build/test_ui_layout.exe: tests/test_ui_layout.c $(CORE_SRC) src/ui.c src/ui_adapter.c src/screens.c src/codex.c src/render.c src/atmosphere.c src/tex.c src/embedded.c src/input.c src/habitat.c $(HEADERS)
+build/test_ui_layout.exe: $(LAYOUT_SRC) $(HEADERS)
 	@$(call MKDIR_P,build)
 	$(CC) $(CFLAGS) -ffunction-sections -fdata-sections $(filter %.c,$^) \
-	      -Wl,--gc-sections -o $@ $(LIBS)
+	      -Wl,--gc-sections -o $@ $(LAYOUT_LIBS)
 test-layout: build/test_ui_layout.exe
 	build/test_ui_layout.exe
 
-build/sanitize/test_ui_layout.exe: tests/test_ui_layout.c $(CORE_SRC) src/ui.c src/ui_adapter.c src/screens.c src/codex.c $(HEADERS)
+build/sanitize/test_ui_layout.exe: $(LAYOUT_SRC) $(HEADERS)
 	@$(call MKDIR_P,build/sanitize)
 	$(CC) $(SAN_FLAGS) -Wno-unused-parameter -ffunction-sections -fdata-sections \
-	      $(filter %.c,$^) -Wl,--gc-sections -lm -o $@
+	      $(filter %.c,$^) -Wl,--gc-sections $(LAYOUT_LIBS) -o $@
 
