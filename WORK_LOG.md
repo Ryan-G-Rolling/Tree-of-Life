@@ -929,3 +929,9 @@ gameplay + codex 全过；`test-layout` 10 组全过。4K 核对 `shot_04d`（�
 - 本地验证：严格核心测试 28 组 / 130,907 项、36 项接线、集成与模拟 60 分钟、gameplay、codex 通过；全部 UI 源码（含 habitat.c）严格语法检查通过；普通和 ASan/UBSan 布局 10 组通过；核心 ASan/UBSan 通过。容器 ptrace 不支持 LeakSanitizer，本地以 ASAN_OPTIONS=detect_leaks=0 运行，未更改 CI 的 sanitizer 配置。
 - 同步：本条随修复提交推送 origin/main，远端 Windows / Linux 的最终状态以该提交的 Actions 为准。
 - 收尾：清理本轮 build/ 与 /tmp/tof-*.log；下载的 raylib 5.5 头文件作为构建依赖保留。未改游戏数值与试玩交付物。
+
+### 远端复核追加
+
+- 首轮修复 `d9a62fb` 的 Linux CI 全部通过（含默认 LeakSanitizer）；Windows 编译通过后，cmd 将 `build/test_b.exe` 误解析成根目录 `build.bat`，进入交互构建脚本并因 runner 没有等线字体失败。
+- `Makefile` 增加 RUN_EXE：Windows 测试可执行文件统一转反斜杠路径，POSIX 保持原路径；覆盖核心、sanitizer、布局与点击反馈测试。未通过补字体掩盖错误入口。
+- 本地用 make -n 检查两平台展开；最终 Windows 执行结果继续由 GitHub Actions 验证。本条随后续修复同步 main。

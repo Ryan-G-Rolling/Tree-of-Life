@@ -65,11 +65,13 @@ ifeq ($(OS),Windows_NT)
 # MinGW make can discover MSYS sh.exe; the recipes below use cmd syntax.
 SHELL := cmd.exe
 .SHELLFLAGS := /c
+RUN_EXE = $(subst /,\,$(1))
 MKDIR_P  = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
 CLEAN_CMD = if exist build rmdir /s /q build & if exist $(TARGET) del /q $(TARGET) & del /q shot_*.png 2>nul & exit /b 0
 EMB_COPY = copy /y
 CDDIR    = cd /d $(subst /,\,$(1))
 else
+RUN_EXE = $(1)
 MKDIR_P  = mkdir -p $(1)
 CLEAN_CMD = rm -rf build $(TARGET) shot_*.png
 EMB_COPY = cp -f
@@ -111,12 +113,12 @@ build/test_codex.exe: tests/test_codex.c src/codex.c $(HEADERS)
 
 test: build/test_b.exe build/test_integration.exe build/test_regression.exe build/test_gameplay.exe build/test_codex.exe
 	@echo "=== rules layer (member B) ==="
-	@build/test_b.exe
+	@$(call RUN_EXE,build/test_b.exe)
 	@echo "=== integration wiring (A + B) ==="
-	@build/test_integration.exe
-	@build/test_regression.exe
-	@build/test_gameplay.exe
-	@build/test_codex.exe
+	@$(call RUN_EXE,build/test_integration.exe)
+	@$(call RUN_EXE,build/test_regression.exe)
+	@$(call RUN_EXE,build/test_gameplay.exe)
+	@$(call RUN_EXE,build/test_codex.exe)
 
 # Separate binaries keep instrumented objects out of the release build.
 SAN_FLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g $(INC) \
@@ -131,11 +133,11 @@ build/sanitize/%.exe: tests/%.c $(CONTROL_SRC) $(RULES_SRC) $(HEADERS)
 
 .PHONY: test-sanitize
 test-sanitize: $(SAN_TESTS:%=build/sanitize/%.exe)
-	build/sanitize/test_b.exe
-	build/sanitize/test_integration.exe
-	build/sanitize/test_regression.exe
-	build/sanitize/test_gameplay.exe
-	build/sanitize/test_codex.exe
+	$(call RUN_EXE,build/sanitize/test_b.exe)
+	$(call RUN_EXE,build/sanitize/test_integration.exe)
+	$(call RUN_EXE,build/sanitize/test_regression.exe)
+	$(call RUN_EXE,build/sanitize/test_gameplay.exe)
+	$(call RUN_EXE,build/sanitize/test_codex.exe)
 
 build/demo_b.exe: demo/demo_b.c $(B_OBJ)
 	$(CC) $(TEST_FLAGS) $^ -lm -o $@
@@ -219,7 +221,7 @@ build/test_click_feedback.exe: tests/test_click_feedback.c $(filter-out build/sr
 
 .PHONY: test-ui
 test-ui: build/test_click_feedback.exe
-	build/test_click_feedback.exe
+	$(call RUN_EXE,build/test_click_feedback.exe)
 
 # Only reachable production layout sections are linked; no drawing backend needed.
 # PE/MinGW retains drawing references that ELF --gc-sections can discard.
@@ -235,7 +237,7 @@ build/test_ui_layout.exe: $(LAYOUT_SRC) $(HEADERS)
 	$(CC) $(CFLAGS) -ffunction-sections -fdata-sections $(filter %.c,$^) \
 	      -Wl,--gc-sections -o $@ $(LAYOUT_LIBS)
 test-layout: build/test_ui_layout.exe
-	build/test_ui_layout.exe
+	$(call RUN_EXE,build/test_ui_layout.exe)
 
 build/sanitize/test_ui_layout.exe: $(LAYOUT_SRC) $(HEADERS)
 	@$(call MKDIR_P,build/sanitize)
