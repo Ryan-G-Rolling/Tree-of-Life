@@ -228,6 +228,10 @@ void ui_handle_local_button(const UiButton *b, const GameState *game)
         g_ui.overlay = UI_OVL_TREE;
         g_ui.ovl_t = 0.0f;
         break;
+    case UI_BTN_OPEN_ACHIEVEMENT:
+        g_ui.overlay = UI_OVL_ACHIEVEMENT;
+        g_ui.ovl_t = 0.0f;
+        break;
     case UI_BTN_OPEN_MUT_LIST:
         g_ui.overlay = UI_OVL_MUT_LIST;
         g_ui.ovl_t = 0.0f;
@@ -686,6 +690,10 @@ bool ui_update(const GameState *game, GameAction *pending_action)
         }
         if (input_key_pressed(KEY_V)) {
             g_ui.overlay = UI_OVL_MUT_LIST;
+            g_ui.ovl_t = 0.0f;
+        }
+        if (input_key_pressed(KEY_A)) {
+            g_ui.overlay = UI_OVL_ACHIEVEMENT;
             g_ui.ovl_t = 0.0f;
         }
         if (input_key_pressed(KEY_TAB)) {

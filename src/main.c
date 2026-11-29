@@ -570,12 +570,12 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_set_codex_tab(2);
     ui_debug_capture(&game, "shot_04c_codex_record.png");
 
-    /* 图鉴第四页：成就。fill_demo_late 已经点亮了一部分图鉴与危机，
-     * 这张用来核对 12 张卡的进度条长度、「已解锁/未解锁」配色，
-     * 以及页脚那句说明有没有和最后一行的卡贴在一起。 */
-    ui_debug_set_codex_tab(UI_CODEX_TAB_ACHIEVEMENT);
-    ui_debug_capture(&game, "shot_04f_codex_ach.png");
-    ui_debug_set_codex_tab(0);
+    /* 成就板块：独立入口（顶栏第四个按钮 / A 键），不再是图鉴的一页。
+     * 左栏总览 + 右侧 3 列 × 4 行，这张用来核对进度条长度、左栏大数字，
+     * 以及页脚说明与最后一行卡片之间的距离。 */
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_ACHIEVEMENT);
+    ui_debug_capture(&game, "shot_04f_achievement.png");
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_CODEX);
 
     /* 图鉴详情：物种大图里的生境背景（石松林 → 湿地与森林）。
      * 大图与展台共用 habitat_draw，一张图就能核对两处是否一致。 */

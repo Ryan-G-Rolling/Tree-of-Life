@@ -654,26 +654,36 @@ static void test_achievement_table(void)
     }
     assert(ua_achievement_unlocked(&game, ACHIEVEMENT_PLATINUM_INDEX));
 
-    /* 图鉴第 4 个页签：能切过去，且不产生任何条目按钮（成就页不是列表页） */
+    /* 成就是独立板块：顶栏第四个入口把它打开，弹层里只留一枚关闭按钮。
+     * 主界面按钮仍在同一张表里（被 backdrop 挡着点不到），所以这里不数它们，
+     * 只校验"打开 + 建表"整个过程没有动到 GameState —— 成就只读不写。 */
+    GameState snapshot = game;
     memset(&g_ui, 0, sizeof g_ui);
-    g_ui.overlay = UI_OVL_CODEX;
-    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_ACHIEVEMENT, &game);
-    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+    navigate(UI_BTN_OPEN_ACHIEVEMENT, 0, 0, &game);
+    assert(g_ui.overlay == UI_OVL_ACHIEVEMENT);
     screens_build(&g_ui.layout, &game, &g_ui);
-    int tabs = 0, entries = 0;
+    assert(g_ui.layout.count > 0);
+    int close_n = 0;
     for (int i = 0; i < g_ui.layout.count; ++i) {
         const UiButton *b = &g_ui.layout.items[i];
-        tabs += b->id == UI_BTN_CODEX_TAB;
-        entries += b->id == UI_BTN_CODEX_ENTRY;
+        close_n += b->id == UI_BTN_CLOSE_OVERLAY && b->enabled;
     }
-    assert(tabs == UI_CODEX_TAB_COUNT);
-    assert(entries == 0);
+    assert(close_n == 1);
+    assert(game.run.era == snapshot.run.era);
+    assert(game.run.active_species_count == snapshot.run.active_species_count);
+    assert(game.run.mutation_offer.active == snapshot.run.mutation_offer.active);
+    assert(game.save_version == snapshot.save_version);
 
-    /* 越界页签不能被点进去 */
+    /* 图鉴回到三页签；越界页签点不进去 */
+    memset(&g_ui, 0, sizeof g_ui);
+    g_ui.overlay = UI_OVL_CODEX;
+    assert(UI_CODEX_TAB_COUNT == 3);
+    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_RECORD, &game);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_RECORD);
     navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_COUNT, &game);
-    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_RECORD);
 
-    puts("Achievements: table integrity, per-entry rules, platinum and 4th codex tab passed");
+    puts("Achievements: table integrity, per-entry rules, platinum and standalone board passed");
 }
 
 int main(void)
