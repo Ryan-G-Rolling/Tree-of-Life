@@ -30,7 +30,9 @@ B3X = "batch3_explore_round15.csv"
 # v10 P0-26：危机扩到 11 类（新增 14 酸雨 / 15 辐射尘暴 / 16 海洋酸化 / 17 火山冬天）。
 # 旧口径只统计 1–6、13，纪元 2 的池 {6,13,14,15} 与纪元 3 的池 {1,5,16,17}
 # 会被漏掉一半样本，逐类型通过率与“全清率”都失真。
-CRISIS_IDS = {1, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17}
+# v27：危机扩到 26 类，ID 18–32 也是危机；全清率必须把它们算进来，
+# 否则只统计旧 11 类，会高报 10–12 个百分点。
+CRISIS_IDS = set(range(1, 7)) | set(range(13, 33))
 
 
 def rows(name, prefix):
@@ -219,7 +221,8 @@ def meteor_min(type1, type2, type3):
 NON_BALANCE_KEYS = {
     "compile", "selftest_failures", "content_playable", "save_bytes", "coverage_run",
     "species_median", "species_p10", "species_p90", "gate_mutations",
-    "sink_ratio", "sink_late_ratio", "dna_s12_ratio", "mutations_median", "mutations_p90",
+    "sink_ratio", "sink_late_ratio", "dna_s12_ratio", "crisis_types_run",
+    "mutations_median", "mutations_p90",
     # 结构项：上界就是硬顶/零容忍，实测必然贴边，不算“目标贴实测”
     "reserve_max_era3", "low_tail", "ep3_gt_ep2",
     # v9 P2：台账口径项，不是平衡目标

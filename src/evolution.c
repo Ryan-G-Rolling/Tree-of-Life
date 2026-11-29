@@ -2742,6 +2742,15 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
     }
 
     rates.population_delta_per_second = positive_growth - event_loss;
+    /* v27 方案 2a：资源封锁只乘四类产出，不进入上面的伤害公式，
+     * 否则 environment 变低会同时抬高 (2 - environment) 的伤害，形成双重惩罚。 */
+    double production_scale = environment_production_scale(run->current_environment_id);
+    if (production_scale != 1.0) {
+        rates.atp_per_second *= production_scale;
+        rates.biomass_per_second *= production_scale;
+        rates.dna_per_second *= production_scale;
+        rates.knowledge_per_second *= production_scale;
+    }
     return rates;
 }
 

@@ -28,58 +28,108 @@ typedef struct {
     int min_stage;
     bool instant_loss;
     bool crisis;
+    bool neutral;              /* v27：常态事件，不提供任何适应度加成 */
+    double production_scale;   /* v27：方案 2a 的资源封锁系数，只压产出、不压伤害 */
 } EnvironmentDef;
 
 static const EnvironmentDef k_environments[ENV_COUNT] = {
     { "常态海洋", "稳定的水体，没有任何选择压力。",
-      TRAIT_NONE, 0, 0.0, 0.0, 0, false, false },
+      TRAIT_NONE, 0, 0.0, 0.0, 0, false, false, true, 1.0 },
     { "全球变暖", "温度上升，耐热物种维持产出。",
-      TRAIT_HEAT, 2, 45.0, 0.0130, 0, false, true },
+      TRAIT_HEAT, 2, 45.0, 0.0130, 0, false, true, false, 1.0 },
     { "全球变冷", "温度下降，耐寒物种维持产出。",
-      TRAIT_COLD, 2, 45.0, 0.0122, 0, false, true },
+      TRAIT_COLD, 2, 45.0, 0.0122, 0, false, true, false, 1.0 },
     { "微光期", "光线衰减，光合谱系产出下降。",
-      TRAIT_LOW_LIGHT, 2, 50.0, 0.0115, 0, false, true },
+      TRAIT_LOW_LIGHT, 2, 50.0, 0.0115, 0, false, true, false, 1.0 },
     { "氧气上升", "氧气涌入水体，有氧谱系受益。",
-      TRAIT_OXYGEN, 1, 45.0, 0.0124, 0, false, true },
+      TRAIT_OXYGEN, 1, 45.0, 0.0124, 0, false, true, false, 1.0 },
     { "毒素爆发", "毒素扩散，耐毒物种存活。",
-      TRAIT_TOXIN, 2, 40.0, 0.0148, 0, false, true },
+      TRAIT_TOXIN, 2, 40.0, 0.0148, 0, false, true, false, 1.0 },
     /* v10 P0-23 配套：CRISIS_DAMAGE_MULTIPLIER=2.0，平方根后繁殖倍率从 ×4.2 降到 ×2.8，
      * Meteor 的 1.7%/s（实际 3.4%/s）让适应谱系也必死（60 种子 0% 通过）。
      * 降到 0.45%/s（实际 0.9%/s）后：适应良好（评分 ≥2）能顶住，未适应的仍被拖垮。 */
     { "陨石撞击", "天空燃烧，所有谱系同时损失种群。",
-      TRAIT_HIGHEST, 3, 30.0, 0.0095, SPECIATION_METEOR_MIN_STAGE, true, true },
+      TRAIT_HIGHEST, 3, 30.0, 0.0095, SPECIATION_METEOR_MIN_STAGE, true, true, false, 1.0 },
     /* 第四轮：正面 / 中性随机事件，damage = 0 且不计入危机统计 */
     { "养分上涌", "富养洋流在一段时间内滋养所有谱系。",
-      TRAIT_NONE, 0, 40.0, 0.0, 0, false, false },
+      TRAIT_NONE, 0, 40.0, 0.0, 0, false, false, false, 1.0 },
     { "热泉涌动", "热泉奖励已适应温暖的物种。",
-      TRAIT_HEAT, 0, 35.0, 0.0, 0, false, false },
+      TRAIT_HEAT, 0, 35.0, 0.0, 0, false, false, false, 1.0 },
     { "孢子云", "漂流的基因库偏向耐毒谱系。",
-      TRAIT_TOXIN, 0, 35.0, 0.0, 0, false, false },
+      TRAIT_TOXIN, 0, 35.0, 0.0, 0, false, false, false, 1.0 },
     /* 第六轮：按特征维度区分的正面事件 */
     { "氧气脉冲", "氧气骤增，有氧谱系受益。",
-      TRAIT_OXYGEN, 0, 40.0, 0.0, 0, false, false },
+      TRAIT_OXYGEN, 0, 40.0, 0.0, 0, false, false, false, 1.0 },
     { "寒流", "寒潮奖励适应低温的物种。",
-      TRAIT_COLD, 0, 40.0, 0.0, 0, false, false },
+      TRAIT_COLD, 0, 40.0, 0.0, 0, false, false, false, 1.0 },
     { "长夏", "持续高温重赏耐热专精。",
-      TRAIT_HEAT, 0, 50.0, 0.0, 0, false, false },
+      TRAIT_HEAT, 0, 50.0, 0.0, 0, false, false, false, 1.0 },
     /* 第七轮：阶段 5 之后的工业污染危机
      * v10 收口：1.55% → 1.25%/s。纪元 2 的池只有 {6,13,14,15}，而 13 的通过率
      * 只有 32%，把纪元 2 的全清率压到 18% 以下（验收 18–45%）。 */
     { "工业雾霾", "膨胀的技术圈用颗粒物窒息水体。",
-      TRAIT_TOXIN, 3, 45.0, 0.0125, 5, false, true },
+      TRAIT_TOXIN, 3, 45.0, 0.0125, 5, false, true, false, 1.0 },
     /* v10 P0-26：纪元 3 的新危机类型，此前从未在任何纪元出现 */
     /* v14 E13：0.70% → 1.50%/s。该类型 99.6% 通过，是唯一的“送分”危机；
      * 它不是 instant_loss，reserve_damage_scale 不生效，所以只能直接抬持续伤害。
      * 1.50% 与“毒素爆发”同级，45 s 累计 67%。 */
     { "酸雨沉降", "水体酸化，耐毒谱系在腐蚀中维持产出。",
-      TRAIT_TOXIN, 2, 45.0, 0.0150, 0, false, true },
+      TRAIT_TOXIN, 2, 45.0, 0.0150, 0, false, true, false, 1.0 },
     { "辐射尘暴", "电离辐射穿透水体，只有最全面的适应能保全种群。",
-      TRAIT_HIGHEST, 3, 30.0, 0.0160, 5, false, true },
+      TRAIT_HIGHEST, 3, 30.0, 0.0160, 5, false, true, false, 1.0 },
     /* v10 收口：补到 11 类危机，单局覆盖才有机会达到 10 类 */
     { "海洋酸化", "碳酸盐饱和线下坠，钙化谱系在酸化水体中艰难维持。",
-      TRAIT_TOXIN, 2, 45.0, 0.0105, 3, false, true },
+      TRAIT_TOXIN, 2, 45.0, 0.0105, 3, false, true, false, 1.0 },
     { "火山冬天", "火山灰遮蔽阳光，耐寒与低光适应的谱系才能延续。",
-      TRAIT_COLD, 2, 45.0, 0.0115, 3, false, true },
+      TRAIT_COLD, 2, 45.0, 0.0115, 3, false, true, false, 1.0 },
+
+    /* ---- v27：15 类新灾难，数值对齐既有 0.0095–0.0165/s、30–50 s ---- */
+    { "紫外线暴增", "臭氧层变薄，紫外线直射表层水体。",
+      TRAIT_LOW_LIGHT, 2, 40.0, 0.0138, 0, false, true, false, 1.0 },
+    { "甲烷喷发", "海底甲烷大量释放，温室效应骤增。",
+      TRAIT_HEAT, 2, 40.0, 0.0155, 0, false, true, false, 1.0 },
+    { "冰暴", "气温骤降，海面快速结冰。",
+      TRAIT_COLD, 3, 40.0, 0.0135, 5, false, true, false, 1.0 },
+    { "藻华毒素", "藻类暴发释放毒素，水体缺氧。",
+      TRAIT_TOXIN, 2, 45.0, 0.0135, 3, false, true, false, 1.0 },
+    { "轨道尘埃", "轨道尘埃遮蔽阳光，所有谱系同时受压。",
+      TRAIT_HIGHEST, 3, 35.0, 0.0155, 3, false, true, false, 1.0 },
+    /* 方案 2a：资源封锁。伤害压到 0.25%/s 只用来保留“存活线”语义，
+     * 真正的压力来自 production_scale；它只乘四类产出，不参与伤害公式。 */
+    { "营养封锁", "关键养分被锁定，全谱系产出降至 55%。",
+      TRAIT_NONE, 1, 60.0, 0.0105, 0, false, true, false, 0.55 },
+    { "深海缺氧", "深层水体缺氧，低光与耐毒谱系更难维持。",
+      TRAIT_LOW_LIGHT, 2, 50.0, 0.0045, 3, false, true, false, 0.65 },
+    { "硅酸盐耗尽", "硅酸盐被耗尽，硅质与钙化谱系受挫。",
+      TRAIT_TOXIN, 1, 45.0, 0.0040, 3, false, true, false, 0.70 },
+    { "磁暴", "地磁暴扰动环境，只有全面适应者能稳住。",
+      TRAIT_HIGHEST, 3, 35.0, 0.0140, 5, false, true, false, 1.0 },
+    { "超级火山", "超级火山喷发，火山灰与高温同时降临。",
+      TRAIT_HEAT, 3, 50.0, 0.0145, 5, false, true, false, 1.0 },
+    { "红潮", "赤潮席卷浅海，毒素与缺氧叠加。",
+      TRAIT_TOXIN, 2, 45.0, 0.0130, 3, false, true, false, 1.0 },
+    { "干旱", "长期无雨，水体盐度与温度同时上升。",
+      TRAIT_HEAT, 2, 45.0, 0.0125, 3, false, true, false, 1.0 },
+    { "微塑料", "微塑料遍布水体，滤食谱系首当其冲。",
+      TRAIT_TOXIN, 1, 50.0, 0.0115, 3, false, true, false, 1.0 },
+    { "太阳耀斑", "太阳耀斑爆发，强辐射横扫整个生态系统。",
+      TRAIT_HIGHEST, 3, 30.0, 0.0165, 5, false, true, false, 1.0 },
+    { "永冻", "永冻线南移，海面长期封冻。",
+      TRAIT_HIGHEST, 3, 60.0, 0.0165, 5, false, true, false, 1.0 },
+
+    /* ---- v27：4 个正面事件 + 2 个常态 ---- */
+    { "矿质雨", "富含矿物质的雨水滋养所有谱系。",
+      TRAIT_NONE, 0, 45.0, 0.0, 0, false, false, false, 1.0 },
+    { "暖流回归", "温暖洋流回归，耐热谱系产出提升。",
+      TRAIT_HEAT, 0, 45.0, 0.0, 0, false, false, false, 1.0 },
+    { "基因潮", "基因水平交流活跃，耐毒谱系受益。",
+      TRAIT_TOXIN, 0, 40.0, 0.0, 0, false, false, false, 1.0 },
+    { "恒星风", "恒星风带来能量，适应强者获得加成。",
+      TRAIT_HIGHEST, 0, 45.0, 0.0, 0, false, false, false, 1.0 },
+    { "静水期", "水体平静，没有额外选择压力。",
+      TRAIT_NONE, 0, 45.0, 0.0, 0, false, false, true, 1.0 },
+    { "季节更替", "季节平稳更替，生态系统按常态运转。",
+      TRAIT_NONE, 0, 50.0, 0.0, 0, false, false, true, 1.0 },
 };
 
 static bool valid_environment(int environment_id)
@@ -123,6 +173,12 @@ double environment_damage_per_second(int environment_id)
                                              : 0.0;
 }
 
+double environment_production_scale(int environment_id)
+{
+    return valid_environment(environment_id) ? k_environments[environment_id].production_scale
+                                             : 1.0;
+}
+
 static int species_event_score(const GameState *game, int species_slot, int environment_id)
 {
     int trait = environment_damage_trait(environment_id);
@@ -160,6 +216,9 @@ double environment_multiplier_for_slot(const GameState *game, int species_slot)
 {
     int environment_id = game->run.current_environment_id;
     if (!valid_environment(environment_id) || environment_id == ENV_NORMAL_OCEAN) {
+        return 1.0;
+    }
+    if (k_environments[environment_id].neutral) {
         return 1.0;
     }
     double multiplier = raw_multiplier(species_event_score(game, species_slot, environment_id),
@@ -236,14 +295,14 @@ double environment_crisis_lowest(const GameState *game)
  * 第三轮：危机轮转——优先抽取本纪元尚未通过的危机类型，
  * 避免同一类型反复出现导致危机种类 C 长期停在 5。
  * v9 P0-19：危机池按纪元轮换，全清率因此从 2% 回到可追求区间。
- * v10 P0-26：每纪元 6 选 4——本局实际可抽的危机来自 run.crisis_selection
+ * v27：每纪元从 9/9/10 类候选里抽 4 类——本局实际可抽的危机来自 run.crisis_selection
  * （environment_init_run 按 run 种子抽定，同一局固定、跨局不同）。 */
 static int pick_next_environment(const GameState *game, int exclude_id, int pending_survived_id,
                                  unsigned int *rng_state)
 {
     int candidates[ENV_COUNT];
     int count = 0;
-    unsigned int crisis_mask = game->run.crisis_selection;
+    uint64_t crisis_mask = game->run.crisis_selection;
     int stage = evolution_main_stage(game);
     for (int id = 1; id < ENV_COUNT; ++id) {
         if (id == exclude_id) {
@@ -252,7 +311,7 @@ static int pick_next_environment(const GameState *game, int exclude_id, int pend
         if (k_environments[id].min_stage > stage) {
             continue;
         }
-        if (k_environments[id].crisis && !(crisis_mask & (1u << id))) {
+        if (k_environments[id].crisis && !(crisis_mask & (1ull << id))) {
             continue;
         }
         candidates[count++] = id;
@@ -295,15 +354,15 @@ static int pick_next_environment(const GameState *game, int exclude_id, int pend
 
 /* v10 P0-26：从本纪元 6 类候选池按 run 种子抽 ERA_CRISIS_PER_ERA 类。
  * 抽取结果存进 run.crisis_selection，同一局固定、跨局不同——
- * 18 类危机一局能见到 10–12 类，纪元 3 也有自己的新类型（酸雨 / 辐射）。 */
+ * 26 类危机一局能见到 8–12 类，纪元 3 也有自己的新类型。 */
 static void roll_crisis_selection(GameState *game)
 {
     RunState *run = &game->run;
-    unsigned int pool = era_crisis_pool(run->era);
-    int pool_ids[32];
+    uint64_t pool = era_crisis_pool(run->era);
+    int pool_ids[64];
     int pool_count = 0;
-    for (int id = 1; id < ENV_COUNT && id < 32; ++id) {
-        if (pool & (1u << id)) {
+    for (int id = 1; id < ENV_COUNT && id < 64; ++id) {
+        if (pool & (1ull << id)) {
             pool_ids[pool_count++] = id;
         }
     }
@@ -311,13 +370,13 @@ static void roll_crisis_selection(GameState *game)
         run->crisis_selection = pool;
         return;
     }
-    unsigned int selection = 0u;
+    uint64_t selection = 0ull;
     int chosen = 0;
     while (chosen < ERA_CRISIS_PER_ERA) {
         unsigned int roll = tof_rng_next(&run->rng_state);
         int pick = pool_ids[roll % (unsigned int)pool_count];
-        if (!(selection & (1u << pick))) {
-            selection |= 1u << pick;
+        if (!(selection & (1ull << pick))) {
+            selection |= 1ull << pick;
             ++chosen;
         }
     }
@@ -334,8 +393,8 @@ void environment_init_run(GameState *game)
     run->crisis_min_population = 0.0;
     run->adaptation_shield_active = false;
     run->adaptation_shield_used = false;
-    run->crisis_selection = 0u;
-    run->crisis_seen = 0u;
+    run->crisis_selection = 0ull;
+    run->crisis_seen = 0ull;
     roll_crisis_selection(game);
     run->next_environment_id = pick_next_environment(game, -1, -1, &run->rng_state);
 }
@@ -438,8 +497,8 @@ void environment_apply_step(GameState *game, const EnvironmentStep *step)
         run->event_interval_left = 0.0;
         run->next_environment_id = -1;
         /* v10 P0-26：逐类型台账——每种危机一条记录，重复事件不再放大样本数 */
-        if (environment_is_crisis(started) && started < 32) {
-            run->crisis_seen |= 1u << started;
+        if (environment_is_crisis(started) && started < 64) {
+            run->crisis_seen |= 1ull << started;
         }
         if (step->instant_population_loss_ratio > 0.0) {
             for (int i = 0; i < run->active_species_count && i < MAX_ACTIVE_SPECIES; ++i) {

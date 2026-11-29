@@ -1,6 +1,8 @@
 ﻿#ifndef BALANCE_H
 #define BALANCE_H
 
+#include <stdint.h>
+
 /*
  * 唯一平衡数据源（01 §1、02 §1）
  *
@@ -202,20 +204,29 @@
 #ifndef CRISIS_PASS_RATIO_ERA3
 #define CRISIS_PASS_RATIO_ERA3 0.80
 #endif
-/* v10 P0-26：危机池从“每纪元固定 4 类”改为“6 选 4”——每个纪元给 6 类候选，
+/* v10 P0-26：危机池从“每纪元固定 4 类”改为“按池抽 4 类”——
  * 由 environment_init_run 按 run 种子抽 4 类（同一局固定，跨局不同）。
- * 11 类危机里，三个纪元池尽量少重叠，单局去重后能达到 8–11 类。 */
+ * v27：26 类危机，三个纪元池 9/9/10 选 4，单局去重上限 12 类。 */
 #define ERA_CRISIS_PER_ERA 4
+/* v27：11 → 26 类危机，三个纪元各给 9/9/10 类候选，每局仍只抽 4 类。
+ * 每类至少出现在一个池里；池子之间保留 1/5 两个“老熟人”做跨纪元基线。
+ * 用 1ull：环境 id 已超过 31，32 位掩码会截断。 */
 #ifndef ERA_CRISIS_POOL_1
-#define ERA_CRISIS_POOL_1 ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5))
+#define ERA_CRISIS_POOL_1 ((1ull << 1) | (1ull << 2) | (1ull << 3) | (1ull << 4) | \
+                           (1ull << 5) | (1ull << 18) | (1ull << 19) | (1ull << 21) | \
+                           (1ull << 23))
 #endif
 #ifndef ERA_CRISIS_POOL_2
-#define ERA_CRISIS_POOL_2 ((1u << 6) | (1u << 13) | (1u << 14) | (1u << 15))
+#define ERA_CRISIS_POOL_2 ((1ull << 6) | (1ull << 13) | (1ull << 14) | (1ull << 15) | \
+                           (1ull << 20) | (1ull << 22) | (1ull << 26) | (1ull << 28) | \
+                           (1ull << 29))
 #endif
 #ifndef ERA_CRISIS_POOL_3
-#define ERA_CRISIS_POOL_3 ((1u << 1) | (1u << 5) | (1u << 16) | (1u << 17))
+#define ERA_CRISIS_POOL_3 ((1ull << 1) | (1ull << 5) | (1ull << 16) | (1ull << 17) | \
+                           (1ull << 24) | (1ull << 25) | (1ull << 27) | (1ull << 30) | \
+                           (1ull << 31) | (1ull << 32))
 #endif
-static inline unsigned int era_crisis_pool(int era)
+static inline uint64_t era_crisis_pool(int era)
 {
     if (era <= 1) {
         return ERA_CRISIS_POOL_1;
@@ -669,6 +680,8 @@ static inline unsigned int tof_rng_next(unsigned int *state)
  * 存档结构变化，版本 8 → 9；更早的存档仍不自动迁移。 */
 /* v14：MAX_SPECIES/MAX_MUTATIONS 256 → 320，GameState 体积与内部偏移全部变化，
  * 版本 9 → 10。旧 v9 档按“版本不符”拒绝，不读入、不覆盖、不删除文件。 */
-#define SAVE_VERSION 10
+/* v27：MAX_ENVIRONMENTS 24 → 40，survived_crises 与两个危机掩码变宽，
+ * GameState 体积再次变化，版本 10 → 11；旧档同样只拒绝、不删除。 */
+#define SAVE_VERSION 11
 
 #endif

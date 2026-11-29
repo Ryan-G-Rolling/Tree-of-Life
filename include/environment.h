@@ -21,6 +21,10 @@ int environment_damage_trait(int environment_id);      /* 返回 EnvironmentTrai
 int environment_difficulty(int environment_id);
 double environment_damage_per_second(int environment_id);
 
+/* v27：方案 2a 的资源封锁系数。1.0 表示正常；<1 时只压 ATP/生物量/DNA/理念产出，
+ * 不改变同一事件的人口伤害与界面适应度倍率。 */
+double environment_production_scale(int environment_id);
+
 /* A 在 game_init / game_start_new_run 之后调用，设置首次事件计时并预抽一个事件 */
 void environment_init_run(GameState *game);
 

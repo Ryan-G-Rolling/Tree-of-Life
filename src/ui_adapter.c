@@ -229,11 +229,16 @@ const char *ua_fitness_breakdown(const GameState *game, int species_slot, char *
                            : 0;
     int diff = environment_difficulty(env);
     double mult = environment_multiplier_for_slot(game, species_slot);
+    double prod = environment_production_scale(env);
+    int used;
     if (trait < 0) {
-        snprintf(buf, (size_t)buf_size, "无对应特征 · 难度 %d → ×%.2f", diff, mult);
+        used = snprintf(buf, (size_t)buf_size, "无对应特征 · 难度 %d → ×%.2f", diff, mult);
     } else {
-        snprintf(buf, (size_t)buf_size, "%s %d 对难度 %d → ×%.2f",
-                 trait_name(trait), score, diff, mult);
+        used = snprintf(buf, (size_t)buf_size, "%s %d 对难度 %d → ×%.2f",
+                        trait_name(trait), score, diff, mult);
+    }
+    if (prod < 0.999 && used > 0 && used < buf_size) {
+        snprintf(buf + used, (size_t)(buf_size - used), " · 产出 ×%.2f", prod);
     }
     return buf;
 }

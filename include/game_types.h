@@ -13,13 +13,15 @@
  */
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #define MAX_ACTIVE_SPECIES 3
 /* 第十四轮：内容按每批 20 个扩展，预留到下一批仍不越界
  * 第十五轮：一次扩到 186 物种 / 204 突变，结构上限抬到 256 */
 #define MAX_SPECIES 320
 #define MAX_MUTATIONS 320
-#define MAX_ENVIRONMENTS 24
+/* v27：灾难扩到 26 类，加 10 正面 / 3 常态，共 39 个环境；留 1 个余量。 */
+#define MAX_ENVIRONMENTS 40
 #define MAX_MUTATION_CHOICES 4
 
 /* ---- 02 §5.1 物种编号（Member B 数据表 / Member C 显示） ---- */
@@ -639,6 +641,29 @@ typedef enum {
     /* v10 收口：把危机类型扩到 11 类，单局才可能见到 ≥10 类 */
     ENV_OCEAN_ACIDIFICATION,
     ENV_VOLCANIC_WINTER,
+    /* v27：15 类新灾难，只能追加在末尾；插队会让旧存档的环境 id 错位。 */
+    ENV_UV_BURST,             /* 18 紫外线暴增 */
+    ENV_METHANE_BURST,        /* 19 甲烷喷发 */
+    ENV_ICE_STORM,            /* 20 冰暴 */
+    ENV_ALGAL_BLOOM_TOXIN,    /* 21 藻华毒素 */
+    ENV_ORBITAL_DUST,         /* 22 轨道尘埃 */
+    ENV_NUTRIENT_LOCKDOWN,    /* 23 营养封锁（方案 2a：产出压制） */
+    ENV_DEEP_HYPOXIA,         /* 24 深海缺氧（低光 + 产出压制） */
+    ENV_SILICATE_DEPLETION,   /* 25 硅酸盐耗尽（耐毒 + 产出压制） */
+    ENV_GEOMAGNETIC_STORM,    /* 26 磁暴 */
+    ENV_SUPERVOLCANO,         /* 27 超级火山 */
+    ENV_RED_TIDE,             /* 28 红潮 */
+    ENV_DROUGHT,              /* 29 干旱 */
+    ENV_MICROPLASTICS,        /* 30 微塑料 */
+    ENV_SOLAR_STORM,          /* 31 太阳耀斑 */
+    ENV_PERMAFROST,           /* 32 永冻 */
+    /* v27：4 个正面事件 + 2 个常态，均不伤人口、不写入 survived_crises。 */
+    ENV_MINERAL_RAIN,         /* 33 矿质雨 */
+    ENV_WARM_CURRENT_RETURN,  /* 34 暖流回归 */
+    ENV_GENE_FLOW,            /* 35 基因潮 */
+    ENV_STELLAR_WIND,         /* 36 恒星风 */
+    ENV_STILL_WATER,          /* 37 静水期（常态） */
+    ENV_SEASONAL_TURN,        /* 38 季节更替（常态） */
     ENV_COUNT
 } EnvironmentId;
 
@@ -762,9 +787,10 @@ typedef struct {
     int buff_rare_collected;       /* 本纪稀有增益收集次数 */
     int insight_levels;            /* 洞见等级（无上限，每级 +2% 全产率） */
 
-    /* v10 P0-26：危机池 6 选 4 与逐类型台账（存档 v9 新增字段） */
-    unsigned int crisis_selection; /* 本纪元按 run 种子抽中的 4 类危机（环境 id 位掩码） */
-    unsigned int crisis_seen;      /* 本纪元出现过的危机类型（供“逐类型一条记录”口径） */
+    /* v10 P0-26：危机池 6 选 4 与逐类型台账（存档 v9 新增字段）
+     * v27：环境 id 已超过 31，掩码改 64 位；MAX_ENVIRONMENTS=40 < 64。 */
+    uint64_t crisis_selection; /* 本纪元按 run 种子抽中的 4 类危机（环境 id 位掩码） */
+    uint64_t crisis_seen;      /* 本纪元出现过的危机类型（供“逐类型一条记录”口径） */
 } RunState;
 
 typedef struct {

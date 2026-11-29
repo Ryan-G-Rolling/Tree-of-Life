@@ -1,6 +1,6 @@
 ﻿key,label,min,max,unit,source,note
 compile,编译,0,0,项,gcc,0 warning / 0 error
-selftest_failures,自测失败数,0,0,项,test_b --json,28 组 / 130,907 项
+selftest_failures,自测失败数,0,0,项,test_b --json,29 组 / 130,943 项
 first_spec_p50,首分化 p50,150,210,s,batch2 第19列,v10：门票时间本位后保持
 first_spec_p90,首分化 p90,0,280,s,batch2 第19列,
 first_mutation_p50,首突变 p50,35,60,s,batch2 第28列,
@@ -24,7 +24,7 @@ meteor_min,Meteor 通过率（三纪元下限）,40,70,%,CRISIS env6,v10 P0-23�
 crisis_all_era1,全清率 · 纪元 1,18,45,%,CRISIS era1,P0-26：6 选 4
 crisis_all_era2,全清率 · 纪元 2,18,45,%,CRISIS era2,
 crisis_all_era3,全清率 · 纪元 3,18,45,%,CRISIS era3,P0-26：纪元 3 新类型（酸雨/辐射）
-crisis_types_run,危机类型覆盖（单局去重）,10,18,类,CRISIS 逐 run,§7：≥10/18
+crisis_types_run,危机类型覆盖（单局去重）,10,12,类,CRISIS 逐 run,v27：26 类跨三池，单局上限 12
 atp_unspent_era1,ATP 未花比例 · 纪元 1,0,15,%,ATPSUM,
 atp_unspent_era2,ATP 未花比例 · 纪元 2,0,12,%,ATPSUM,
 atp_unspent_era3,ATP 未花比例 · 纪元 3,0,10,%,ATPSUM,v10 目标 ≤8%，波动后放宽到 10

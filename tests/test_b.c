@@ -710,6 +710,50 @@ static void test_environment_steps(void)
     CHECK(!environment_preview_available(&preview));
 }
 
+static void test_environment_expansion(void)
+{
+    CHECK(ENV_COUNT == 39);
+    CHECK(MAX_ENVIRONMENTS >= ENV_COUNT);
+
+    int crises = 0;
+    for (int id = 1; id < ENV_COUNT; ++id) {
+        if (!environment_is_crisis(id)) {
+            continue;
+        }
+        ++crises;
+        bool in_pool = false;
+        for (int era = 1; era <= 3; ++era) {
+            if (era_crisis_pool(era) & (1ull << id)) {
+                in_pool = true;
+            }
+        }
+        CHECK(in_pool);
+    }
+    CHECK(crises == 26);
+    CHECK(era_crisis_pool(3) & (1ull << ENV_PERMAFROST));
+
+    /* 方案 2a：资源封锁只压产出，不改同一事件的人口伤害倍率。 */
+    CHECK_NEAR(environment_production_scale(ENV_NUTRIENT_LOCKDOWN), 0.55, 1e-9);
+    CHECK_NEAR(environment_production_scale(ENV_STILL_WATER), 1.0, 1e-9);
+
+    GameState game;
+    reset_game(&game, SPECIES_COSMIC_WEAVE);
+    game.run.active_species[0].population = 1000.0;
+    game.run.current_environment_id = ENV_NORMAL_OCEAN;
+    double normal_atp = evolution_calculate_species_rates(&game, 0).atp_per_second;
+    game.run.current_environment_id = ENV_NUTRIENT_LOCKDOWN;
+    double locked_atp = evolution_calculate_species_rates(&game, 0).atp_per_second;
+    /* 营养封锁：无对应特征、难度 1 → 0.85；危机劣势方再乘 0.40；资源封锁再乘 0.55。 */
+    CHECK_NEAR(locked_atp, normal_atp * 0.85 * CRISIS_EVENT_PRODUCTION_SCALE * 0.55,
+               normal_atp * 1e-9);
+    CHECK(environment_damage_per_second(ENV_NUTRIENT_LOCKDOWN) > 0.0);
+
+    game.run.current_environment_id = ENV_STILL_WATER;
+    CHECK_NEAR(environment_multiplier_for_slot(&game, 0), 1.0, 1e-9);
+    CHECK_NEAR(evolution_calculate_species_rates(&game, 0).atp_per_second, normal_atp,
+               normal_atp * 1e-9);
+}
+
 static void test_adaptation_shield(void)
 {
     GameState game;
@@ -2218,6 +2262,7 @@ int main(int argc, char **argv)
         test_rates,
         test_environment_multiplier,
         test_environment_steps,
+        test_environment_expansion,
         test_adaptation_shield,
         test_prestige,
         test_legacy,

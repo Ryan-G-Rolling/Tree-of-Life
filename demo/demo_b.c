@@ -82,7 +82,7 @@ static double g_first_mutation = -1.0;
 static int g_last_stage = -1;
 /* v10 P0-22/P0-26：单级耗时台账与“逐类型一条记录”的危机台账 */
 static int g_upgrade_buys = 0;
-static unsigned int g_crisis_logged = 0;
+static uint64_t g_crisis_logged = 0;
 
 static double main_population_value(void);
 static int planned_target(int slot);
@@ -987,8 +987,8 @@ static EnvironmentStep simulate_step(double dt)
      * 旧口径重复事件会把逐类型样本数放大到 1100–1700，通过率被重复抽中稀释。 */
     if ((g_csv || g_quiet) && step.event_ended && environment_is_crisis(step.ended_environment_id)
         && step.crisis_survived
-        && !(g_crisis_logged & (1u << step.ended_environment_id))) {
-        g_crisis_logged |= 1u << step.ended_environment_id;
+        && !(g_crisis_logged & (1ull << step.ended_environment_id))) {
+        g_crisis_logged |= 1ull << step.ended_environment_id;
         double pass_ratio = g_era <= 1
                                 ? CRISIS_PASS_RATIO_ERA1
                                 : (g_era == 2 ? CRISIS_PASS_POPULATION_RATIO
@@ -1317,9 +1317,9 @@ static EraSummary simulate_era(int steps)
     /* v10 P0-26：纪元结束仍未通过的危机类型补一条 survived=0，
      * 保证“逐类型一条记录”口径下样本数 = 出现过该类型的局数。 */
     for (int id = 1; id < ENV_COUNT && id < 32; ++id) {
-        if ((g.run.crisis_seen & (1u << id)) && !g.run.survived_crises[id] &&
-            !(g_crisis_logged & (1u << id))) {
-            g_crisis_logged |= 1u << id;
+        if ((g.run.crisis_seen & (1ull << id)) && !g.run.survived_crises[id] &&
+            !(g_crisis_logged & (1ull << id))) {
+            g_crisis_logged |= 1ull << id;
             printf("CRISIS,%d,%d,0,0,0,0,0,0,%d\n", g.run.era, id, g_batch_index);
         }
     }
@@ -1413,6 +1413,9 @@ static void run_batch2(int count, int steps)
         if (g.run.rng_state == 0) {
             g.run.rng_state = 1u;
         }
+        /* 危机池是在 environment_init_run 里按 rng 抽的；start_new_run 先用固定
+         * BEEF0000+era 抽了一次，必须在种子覆盖后重抽，否则每局危机类型固定。 */
+        environment_init_run(&g);
         buffs_init_run(&g);
         EraSummary era2 = simulate_era(steps);
         printf("BATCH2,%d,%u,%d,%d,%d,%d,%d,%.0f,%d,%d,%d,%d,%d,%.0f,%d,%d,%.1f,%.1f,%.1f,%.1f,%.0f,%.0f,%.0f,%.1f,%d,%d,%.1f,%.1f\n",
@@ -1478,6 +1481,9 @@ static void run_batch3(int count, int steps)
         if (g.run.rng_state == 0) {
             g.run.rng_state = 1u;
         }
+        /* 危机池是在 environment_init_run 里按 rng 抽的；start_new_run 先用固定
+         * BEEF0000+era 抽了一次，必须在种子覆盖后重抽，否则每局危机类型固定。 */
+        environment_init_run(&g);
         buffs_init_run(&g);
         EraSummary era2 = simulate_era(steps);
         g.phase = PHASE_END_ERA_PREVIEW;
@@ -1490,6 +1496,7 @@ static void run_batch3(int count, int steps)
         if (g.run.rng_state == 0) {
             g.run.rng_state = 1u;
         }
+        environment_init_run(&g);
         buffs_init_run(&g);
         EraSummary era3 = simulate_era(steps);
         printf("BATCH3,%d,%u,%d,%d,%d,%d,%d,%d,%d,%.0f,%.1f,%d,%d,%.1f,%.1f,%d,%d,%d,%.1f,%.1f,%.1f,%d\n",
