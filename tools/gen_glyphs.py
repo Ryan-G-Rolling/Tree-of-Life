@@ -15,7 +15,9 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES = ["src", "include", "tests/mock"]
+# data/ 也要扫：achievements.h 这类内容表把玩家可见文案放在了数据层，
+# 漏掉它会让新增成就的名字显示成方框。
+SOURCES = ["src", "include", "data", "tests/mock"]
 OUT = os.path.join(ROOT, "include", "ui_glyphs.h")
 
 STRING_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')

@@ -2862,21 +2862,31 @@ static void info_content_record(const GameState *game, Rectangle r)
     record_cell((Rectangle){ x0, r.y + 86.0f, cw, 42.0f }, "已点亮物种", c, COL_DNA);
     record_cell((Rectangle){ x1, r.y + 86.0f, cw, 42.0f }, "预计结算 EP", d, COL_EP);
 
-    /* 成就行：三个小徽章 + 计数，Cookie Clicker 式的“收集完成度” */
-    int n = ua_achievement_count();
-    if (n > 6) n = 6;
+    /* 成就行：一排小徽章 + 计数，Cookie Clicker 式的“收集完成度”。
+     * 徽章数跟着 data/achievements.h 走，放不下时按可用宽度压缩步进，
+     * 不再像原来那样把 n 截到 6 还拿截断值当分母显示。 */
+    int total = ua_achievement_count();
     int got = 0;
-    char line[48];
-    float bx = x0 + 46.0f;
-    for (int i = 0; i < n; ++i) {
+    float step = 16.0f, size = 14.0f;
+    float span = x1 - (x0 + 46.0f);
+    if (total > 0 && (float)total * step > span) {
+        step = span / (float)total;
+        size = step - 2.0f;
+        if (size > 14.0f) size = 14.0f;
+        if (size < 5.0f) size = 5.0f;
+    }
+    for (int i = 0; i < total; ++i) {
         bool un = ua_achievement_unlocked(game, i);
         if (un) ++got;
-        Rectangle t = { bx + (float)i * 22.0f, r.y + 132.0f, 16.0f, 16.0f };
-        ui_panel(t, 5.0f, un ? Fade(COL_ACCENT, 0.16f) : COL_SURFACE_OFF,
+        Rectangle t = { x0 + 46.0f + (float)i * step,
+                        r.y + 132.0f + (14.0f - size) * 0.5f, size, size };
+        ui_panel(t, size * 0.3f, un ? Fade(COL_ACCENT, 0.16f) : COL_SURFACE_OFF,
                  un ? Fade(COL_ACCENT, 0.7f) : Fade(COL_LINE, 0.4f));
-        DrawCircleV((Vector2){ t.x + 8.0f, t.y + 8.0f }, 2.5f, un ? COL_ACCENT : COL_FAINT);
+        DrawCircleV((Vector2){ t.x + size * 0.5f, t.y + size * 0.5f }, size * 0.16f,
+                    un ? COL_ACCENT : COL_FAINT);
     }
-    snprintf(line, sizeof(line), "成就 %d / %d", got, n);
+    char line[48];
+    snprintf(line, sizeof(line), "成就 %d / %d", got, total);
     ui_text(line, x0, r.y + 134.0f, F_CAPTION, COL_DIM);
 }
 
@@ -4345,7 +4355,7 @@ static void build_overlay(UiLayout *L, const GameState *game, const UIState *S)
     case UI_OVL_CODEX: {
         Rectangle panel = codex_panel_rect(S->codex_tab, ua_achievement_count());
         btn_add(L, UI_BTN_NONE, panel, 0, 0, true);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < UI_CODEX_TAB_COUNT; ++i) {
             btn_add(L, UI_BTN_CODEX_TAB,
                     (Rectangle){ panel.x + 24.0f + (float)i * 110.0f, panel.y + 62.0f,
                                  102.0f, 32.0f }, i, i, true);
@@ -4890,6 +4900,92 @@ static void draw_speciation_overlay(const GameState *game, const UIState *S)
     if (close) ui_btn_draw(close, "关闭", NULL, is_hot(S, close));
 }
 
+/* 成就页：4 列 × 3 行，格子尺寸与物种/突变页一致（269×128），
+ * 所以四个页签翻起来卡片不会跳位置。
+ *
+ * 每张卡显示「名称 + 达成条件 + 进度条 + n / m」。进度条存在的原因：
+ * 原先只有亮/灭两态，玩家看到 9 个灰块不知道还差多少；有了分母，
+ * 「图鉴收集者 2 / 4」自己会说明下一步该做什么。 */
+static void draw_achievement_card(const GameState *game, int index, Rectangle r)
+{
+    bool got = ua_achievement_unlocked(game, index);
+    int cur = ua_achievement_progress(game, index);
+    int target = ua_achievement_target(game, index);
+    if (target <= 0) target = 1;
+
+    Color accent = got ? COL_EP : COL_FAINT;
+
+    ui_panel(r, R_CARD, got ? COL_PANEL_HI : COL_SURFACE_OFF,
+             got ? Fade(COL_EP, 0.45f) : Fade(COL_LINE, 0.5f));
+    DrawRectangleRounded((Rectangle){ r.x + 6.0f, r.y + 14.0f, 3.0f, r.height - 28.0f },
+                         1.0f, 4, Fade(accent, got ? 0.9f : 0.35f));
+
+    ui_text_strong(ua_achievement_name(index), r.x + 18.0f, r.y + 12.0f, F_BODY,
+                   got ? COL_TEXT : COL_DIM);
+    ui_text(ua_achievement_desc(index), r.x + 18.0f, r.y + 36.0f, F_CAPTION,
+            got ? COL_DIM : COL_FAINT);
+
+    /* 进度槽：底色比卡片暗一档，填充按 cur/target */
+    Rectangle track = { r.x + 18.0f, r.y + 78.0f, r.width - 36.0f, 6.0f };
+    ui_panel(track, 3.0f, COL_SURFACE_OFF, BLANK);
+    float ratio = (float)cur / (float)target;
+    if (ratio > 1.0f) ratio = 1.0f;
+    if (ratio > 0.0f) {
+        DrawRectangleRounded((Rectangle){ track.x, track.y, track.width * ratio, track.height },
+                             3.0f, 6, got ? COL_EP : Fade(COL_ACCENT, 0.85f));
+    }
+
+    char num[24];
+    snprintf(num, sizeof(num), "%d / %d", cur, target);
+    ui_text(num, r.x + 18.0f, r.y + 90.0f, F_CAPTION, got ? COL_EP : COL_FAINT);
+
+    if (got) draw_icon(ICON_ACH, (Vector2){ r.x + r.width - 26.0f, r.y + 24.0f }, 11.0f,
+                       COL_EP, g_ui.time);
+    else ui_text_right("未解锁", r.x + r.width - 16.0f, r.y + 90.0f, F_CAPTION, COL_FAINT);
+}
+
+static void draw_achievement_page(const GameState *game, Rectangle panel)
+{
+    int total = ua_achievement_count();
+    int got = 0;
+    for (int i = 0; i < total; ++i) if (ua_achievement_unlocked(game, i)) ++got;
+
+    /* 网格：4 × 3 与另外两页同位同尺寸 */
+    for (int i = 0; i < total && i < UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS; ++i) {
+        draw_achievement_card(game, i, codex_cell_rect(panel, i));
+    }
+
+    /* 总进度放在网格下方，不占标题行 —— 标题行被四个页签占着，
+     * 统计文字塞进去会和「物种」页签压在一起。 */
+    Rectangle track = { panel.x + 24.0f, panel.y + 536.0f, 300.0f, 5.0f };
+    ui_panel(track, 3.0f, COL_SURFACE_OFF, BLANK);
+    if (total > 0 && got > 0) {
+        DrawRectangleRounded((Rectangle){ track.x, track.y,
+                              track.width * (float)got / (float)total, track.height },
+                             3.0f, 6, COL_EP);
+    }
+    char head[96];
+    if (got == total)
+        snprintf(head, sizeof(head), "已解锁 %d / %d · 全部达成", got, total);
+    else
+        snprintf(head, sizeof(head), "已解锁 %d / %d", got, total);
+    ui_text(head, track.x + track.width + 16.0f, panel.y + 530.0f, F_BODY,
+            got == total ? COL_EP : COL_DIM);
+
+    /* 条目数超出网格时如实说明剩下多少没画，而不是静默截断 */
+    if (total > UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS) {
+        char more[96];
+        snprintf(more, sizeof(more), "还有 %d 项未显示",
+                 total - UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS);
+        ui_text_right(more, panel.x + panel.width - 24.0f, panel.y + 530.0f, F_CAPTION,
+                      COL_FAINT);
+    }
+
+    /* 说明右对齐：左边让给进度条和计数，两行不抢同一条横带 */
+    ui_text_right("成就从本局状态实时判定，不写入存档 · 白金需解锁其余全部",
+                  panel.x + panel.width - 24.0f, panel.y + 560.0f, F_CAPTION, COL_FAINT);
+}
+
 static void draw_codex_overlay(const GameState *game, const UIState *S)
 {
     Rectangle panel = codex_panel_rect(S->codex_tab, ua_achievement_count());
@@ -4901,8 +4997,8 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
     UiButton *close = btn_find(S, UI_BTN_CLOSE_OVERLAY, -1);
     if (close) ui_btn_draw(close, "关闭", NULL, is_hot(S, close));
 
-    const char *tabs[3] = { "物种", "突变", "记录" };
-    for (int i = 0; i < 3; ++i) {
+    const char *tabs[UI_CODEX_TAB_COUNT] = { "物种", "突变", "记录", "成就" };
+    for (int i = 0; i < UI_CODEX_TAB_COUNT; ++i) {
         UiButton *b = btn_find(S, UI_BTN_CODEX_TAB, i);
         if (!b) continue;
         bool active = (S->codex_tab == i);
@@ -4976,7 +5072,7 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
         snprintf(page_text, sizeof page_text, "%d / %d 页 · 点击已收录条目查看故事",
                  first / UI_CODEX_PAGE_SIZE + 1, (count + UI_CODEX_PAGE_SIZE - 1) / UI_CODEX_PAGE_SIZE);
         ui_text_center(page_text, panel.x + panel.width * 0.5f, panel.y + 560.0f, F_BODY, COL_DIM);
-    } else {
+    } else if (S->codex_tab == UI_CODEX_TAB_RECORD) {
         const char *labels[3] = { "最高纪元", "最高 EP", "最高生物量" };
         double values[3] = { (double)game->legacy.best_era,
                              (double)game->legacy.best_evolution_points,
@@ -4994,28 +5090,25 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
             ui_text_strong(v, r.x + 62.0f, r.y + 36.0f, F_DISPLAY, colors[i]);
         }
 
-        ui_text("成就", panel.x + 24.0f, panel.y + 220.0f, F_LABEL, COL_TEXT);
+        /* 成就总览：这里只放 12 段格子状进度，达成条件与进度条都在「成就」页。
+         * 记录页的职责是"这一局干了什么"，不适合再摊开 12 张卡。 */
+        ui_text("成就", panel.x + 24.0f, panel.y + 218.0f, F_LABEL, COL_TEXT);
         int n = ua_achievement_count();
-        int arows = n > 0 ? (n + 2) / 3 : 1;
-        for (int i = 0; i < n && i < 9; ++i) {
-            Rectangle r = { panel.x + 24.0f + (float)(i % 3) * 370.0f,
-                            panel.y + 244.0f + (float)(i / 3) * 70.0f, 356.0f, 60.0f };
-            bool got = ua_achievement_unlocked(game, i);
-            ui_panel(r, R_BTN, got ? COL_PANEL_HI : COL_SURFACE_OFF,
-                     got ? Fade(COL_ACCENT, 0.45f) : Fade(COL_LINE, 0.5f));
-            draw_icon(ICON_ACH, (Vector2){ r.x + 30.0f, r.y + 30.0f }, 14.0f,
-                      got ? COL_EP : COL_FAINT, g_ui.time);
-            ui_text(ua_achievement_name(i), r.x + 54.0f, r.y + 10.0f, F_BODY,
-                    got ? COL_TEXT : COL_FAINT);
-            ui_text(ua_achievement_desc(i), r.x + 54.0f, r.y + 32.0f, F_CAPTION,
-                    got ? COL_DIM : COL_FAINT);
-            if (got) ui_text_right("已解锁", r.x + r.width - 12.0f, r.y + 12.0f,
-                                   F_CAPTION, COL_EP);
+        int ac = 0;
+        for (int i = 0; i < n; ++i) if (ua_achievement_unlocked(game, i)) ++ac;
+        for (int i = 0; i < n; ++i) {
+            Rectangle seg = { panel.x + 24.0f + (float)i * 22.0f, panel.y + 244.0f, 18.0f, 10.0f };
+            ui_panel(seg, 3.0f, ua_achievement_unlocked(game, i) ? Fade(COL_EP, 0.85f)
+                                                                 : COL_SURFACE_OFF, BLANK);
         }
+        char ach_line[64];
+        snprintf(ach_line, sizeof(ach_line), "%d / %d · 达成条件见「成就」页", ac, n);
+        ui_text(ach_line, panel.x + 36.0f + (float)n * 22.0f, panel.y + 240.0f,
+                F_CAPTION, ac == n ? COL_EP : COL_DIM);
 
-        /* 生涯摘要：把“记录”页下半部的空白填成一张可读的数据表 */
+        /* 生涯摘要 */
         {
-            int sp = 0, mu = 0, cr = 0, ac = 0, lv = 0, ml = ua_legacy_max_level();
+            int sp = 0, mu = 0, cr = 0, lv = 0, ml = ua_legacy_max_level();
             int env_total = 0;
             for (int i = 0; i < MAX_ENVIRONMENTS; ++i) {
                 if (!ua_environment_name(i)) break;
@@ -5026,13 +5119,11 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
             for (int i = 0; i < SPECIES_COUNT; ++i) if (game->legacy.codex_species[i]) sp++;
             for (int i = 0; i < MUTATION_COUNT; ++i) if (game->legacy.codex_mutations[i]) mu++;
             for (int i = 0; i < 4; ++i) lv += game->legacy.levels[i];
-            for (int i = 0; i < ua_achievement_count(); ++i) if (ua_achievement_unlocked(game, i)) ac++;
 
-            Rectangle sm = { panel.x + 24.0f, panel.y + 244.0f + (float)arows * 70.0f + 16.0f,
-                             panel.width - 48.0f, 96.0f };
+            Rectangle sm = { panel.x + 24.0f, panel.y + 276.0f, panel.width - 48.0f, 150.0f };
             ui_panel(sm, R_CARD, Fade(COL_PANEL, 0.9f), Fade(COL_LINE, 0.55f));
-            ui_text("生涯统计", sm.x + 16.0f, sm.y + 10.0f, F_CAPTION, COL_FAINT);
-            ui_divider(sm.x + 16.0f, sm.x + sm.width - 16.0f, sm.y + 30.0f, Fade(COL_LINE, 0.6f));
+            ui_text("生涯统计", sm.x + 16.0f, sm.y + 12.0f, F_CAPTION, COL_FAINT);
+            ui_divider(sm.x + 16.0f, sm.x + sm.width - 16.0f, sm.y + 34.0f, Fade(COL_LINE, 0.6f));
 
             char a1[48], a2[48], a3[48], a4[48], a5[48], a6[48];
             snprintf(a1, sizeof(a1), "%d / %d", sp, SPECIES_COUNT);
@@ -5041,18 +5132,23 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
             snprintf(a4, sizeof(a4), "Lv.%d / %d", lv, ml * 4);
             int sec = (int)game->run.elapsed_time;
             snprintf(a5, sizeof(a5), "%02d:%02d", sec / 60, sec % 60);
-            snprintf(a6, sizeof(a6), "%d / %d", ac, ua_achievement_count());
+            snprintf(a6, sizeof(a6), "%d / %d", ac, n);
 
             const char *lb[6] = { "已点亮物种", "已收录突变", "渡过危机",
                                   "Legacy 强化", "本轮时长", "成就达成" };
             const char *vl[6] = { a1, a2, a3, a4, a5, a6 };
             for (int i = 0; i < 6; ++i) {
                 float x = sm.x + 16.0f + (float)(i / 3) * (sm.width * 0.5f);
-                float y = sm.y + 40.0f + (float)(i % 3) * 21.0f;
+                float y = sm.y + 44.0f + (float)(i % 3) * 32.0f;
                 ui_text(lb[i], x, y, F_CAPTION, COL_DIM);
                 ui_text_right(vl[i], x + sm.width * 0.5f - 34.0f, y, F_CAPTION, COL_TEXT);
             }
         }
+
+        ui_text_center("历史最高跨轮累计；生涯统计只反映本轮",
+                       panel.x + panel.width * 0.5f, panel.y + 448.0f, F_CAPTION, COL_FAINT);
+    } else {
+        draw_achievement_page(game, panel);
     }
 }
 

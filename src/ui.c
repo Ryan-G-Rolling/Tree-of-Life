@@ -247,7 +247,7 @@ void ui_handle_local_button(const UiButton *b, const GameState *game)
         g_ui.tree_zoom = 1.0f;
         break;
     case UI_BTN_CODEX_TAB:
-        if (b->option < 0 || b->option > 2) break;
+        if (b->option < 0 || b->option >= UI_CODEX_TAB_COUNT) break;
         g_ui.codex_tab = b->option;
         g_ui.codex_page = 0;
         break;
@@ -427,12 +427,15 @@ static void hist_sample(const GameState *game, float dt)
     }
 }
 
-/* 成就解锁 → 一条提示。不写 GameState，只比对 ua_achievement_unlocked。 */
+/* 成就解锁 → 一条提示。不写 GameState，只比对 ua_achievement_unlocked。
+ * 成就条数由 data/achievements.h 决定，这里按 ach_seen 的容量夹一下，
+ * 表加条目时不必回来改循环上限。 */
 static void check_achievements(const GameState *game)
 {
     static bool primed = false;
+    const int cap = (int)(sizeof g_ui.ach_seen / sizeof g_ui.ach_seen[0]);
     int n = ua_achievement_count();
-    if (n > 8) n = 8;
+    if (n > cap) n = cap;
 
     for (int i = 0; i < n; ++i) {
         bool un = ua_achievement_unlocked(game, i);

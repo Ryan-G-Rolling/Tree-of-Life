@@ -71,7 +71,7 @@ typedef enum {
     UI_BTN_TREE_SKY,            /* 星图空白区：按住拖动平移（不关闭弹层） */
     UI_BTN_TREE_RESET,          /* 星图：复位缩放与平移 */
     UI_BTN_CLOSE_OVERLAY,       /* 仅关闭弹层 */
-    UI_BTN_CODEX_TAB,           /* option = 0 物种 / 1 突变 / 2 记录 */
+    UI_BTN_CODEX_TAB,           /* option = 0 物种 / 1 突变 / 2 记录 / 3 成就 */
     UI_BTN_STORE_TAB,           /* 主界面商店页签：option = 0 机能 / 1 分化 */
     UI_BTN_INFO_TAB,            /* 情报面板页签：option = 0 下一步 / 1 产出 / 2 纪录 */
     UI_BTN_SPECIATION_PAGE,
@@ -101,6 +101,18 @@ typedef struct {
 #define MAX_UI_BUTTONS (MAX_SPECIES + 64)
 #define UI_SPECIATION_PAGE_SIZE 4
 #define UI_CODEX_PAGE_SIZE 12
+
+/* 图鉴四个页签。前两个与 CodexKind 同值（0/1）—— 列表、翻页、详情都直接把
+ * tab 当 kind 传下去；后两个是纯统计页，不参与条目列表。 */
+#define UI_CODEX_TAB_COUNT      4
+#define UI_CODEX_TAB_SPECIES    0
+#define UI_CODEX_TAB_MUTATION   1
+#define UI_CODEX_TAB_RECORD     2
+#define UI_CODEX_TAB_ACHIEVEMENT 3
+/* 成就页 4 列 × 3 行 = 12 格；data/achievements.h 的条目数正好填满一屏，
+ * 再多就要加翻页，所以这里留一个断言式的余量上限。 */
+#define UI_ACH_GRID_COLS 4
+#define UI_ACH_GRID_ROWS 3
 
 typedef struct {
     UiButton items[MAX_UI_BUTTONS];
@@ -157,7 +169,9 @@ typedef struct {
     float hist[3][72];
     int hist_n;
     float hist_acc;
-    int ach_seen[8];  /* 成就解锁比对（Cookie Clicker 式“叮”一声的提示） */
+    int ach_seen[24];  /* 成就解锁比对（Cookie Clicker 式“叮”一声的提示）。
+                          长度按 data/achievements.h 的条目数留余量：表加成就时
+                          不用再动这个数组，超出部分按取模复用即可。 */
 
     float toast_t;    /* 提示条剩余时间 */
     char toast[192];

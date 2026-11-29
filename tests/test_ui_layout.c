@@ -9,6 +9,7 @@
 #include "ui_adapter.h"
 #include "ui_internal.h"
 #include "codex.h"
+#include "achievements.h"
 
 static void navigate(UiButtonId id, int target, int option, const GameState *game)
 {
@@ -550,6 +551,131 @@ static void test_line_start_forbidden(void)
     puts("Line-start rule: CJK closing punctuation never starts a row");
 }
 
+/* 成就表：文案完整性、目标值合法性、逐条判定口径，以及白金的自指保护。
+ * 用一份全新 GameState，不依赖前面几个测试留下的脏状态。 */
+static void test_achievement_table(void)
+{
+    GameState game;
+    game_init(&game);
+
+    int n = ua_achievement_count();
+    assert(n == ACHIEVEMENT_COUNT);
+    assert(n >= 10);            /* 清单已从最初的 3 条扩到一屏 12 格 */
+    assert(n <= UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS);
+
+    for (int i = 0; i < n; ++i) {
+        const char *name = ua_achievement_name(i);
+        const char *desc = ua_achievement_desc(i);
+        assert(name && name[0]);
+        assert(desc && desc[0]);
+        /* 卡宽 269、名称区约 220 px：中文 3 字节/字，8 字/16 字是上限 */
+        assert(strlen(name) <= 24);
+        assert(strlen(desc) <= 48);
+
+        int target = ua_achievement_target(&game, i);
+        int cur = ua_achievement_progress(&game, i);
+        assert(target > 0);
+        assert(cur >= 0 && cur <= target);   /* 进度必须被夹在目标以内 */
+    }
+
+    /* 越界与空指针 */
+    assert(strcmp(ua_achievement_name(-1), "-") == 0);
+    assert(strcmp(ua_achievement_name(n), "-") == 0);
+    assert(ua_achievement_desc(-1)[0] == 0);
+    assert(ua_achievement_target(&game, n) == 0);
+    assert(ua_achievement_progress(&game, n) == 0);
+    assert(!ua_achievement_unlocked(&game, -1));
+    assert(!ua_achievement_unlocked(NULL, 0));
+    assert(ua_achievement_progress(NULL, 0) == 0);
+    assert(ua_achievement_target(NULL, 0) > 0);   /* 静态条目不依赖存档 */
+
+    /* 新开局不该解锁任何成就（原始细胞不算"分化过"） */
+    for (int i = 0; i < n; ++i) assert(!ua_achievement_unlocked(&game, i));
+
+    /* 逐条给条件 */
+    game.run.discovered_species[1] = true;
+    assert(ua_achievement_unlocked(&game, 0));          /* 第一次分化 */
+
+    game.run.survived_crises[1] = true;
+    assert(ua_achievement_unlocked(&game, 1));          /* 渡过危机 */
+
+    game.run.discovered_species[2] = true;
+    game.run.discovered_species[3] = true;
+    assert(ua_achievement_unlocked(&game, 2));          /* 图鉴收集者：含初始共 4 个 */
+
+    game.run.active_species_count = MAX_ACTIVE_SPECIES;
+    assert(ua_achievement_unlocked(&game, 3));          /* 三线并行 */
+
+    /* 抵达封顶：主谱系推到全表最深的物种 */
+    {
+        int deepest = 1;
+        for (int i = 2; i < SPECIES_COUNT; ++i)
+            if (ua_species_stage(i) > ua_species_stage(deepest)) deepest = i;
+        game.run.active_species[0].species_id = deepest;
+        game.run.active_species[0].is_main_lineage = true;
+        assert(ua_main_stage(&game) >= ua_era_stage_cap(&game));
+        assert(ua_achievement_unlocked(&game, 4));
+    }
+
+    game.run.era = 2;
+    assert(ua_achievement_unlocked(&game, 5));          /* 纪元二重 */
+
+    for (int id = 0; id < ua_achievement_target(&game, 6); ++id)
+        game.run.discovered_mutations[id] = true;
+    assert(ua_achievement_unlocked(&game, 6));          /* 突变初现 */
+
+    memset(game.run.discovered_mutations, 0, sizeof game.run.discovered_mutations);
+    assert(!ua_achievement_unlocked(&game, 7));
+    for (int id = 0; id < MUTATION_COUNT; ++id) {
+        if (!ua_mutation_is_rare(id)) continue;
+        game.run.discovered_mutations[id] = true;
+        break;
+    }
+    assert(ua_achievement_unlocked(&game, 7));          /* 稀有之物 */
+
+    game.run.buff_collected = ua_achievement_target(&game, 8);
+    assert(ua_achievement_unlocked(&game, 8));          /* 细胞猎手 */
+
+    game.run.insight_levels = ua_achievement_target(&game, 9);
+    assert(ua_achievement_unlocked(&game, 9));          /* 洞见之光 */
+
+    for (int b = 0; b < 4; ++b) game.legacy.levels[b] = ACH_T_LEGACY / 4;
+    assert(ua_achievement_unlocked(&game, 10));         /* 世代传承 */
+
+    /* 白金：未全解锁时必须锁着，补满普通条目后自动开出 */
+    assert(!ua_achievement_unlocked(&game, ACHIEVEMENT_PLATINUM_INDEX));
+    for (int id = 0; id < SPECIES_COUNT; ++id) game.run.discovered_species[id] = true;
+    for (int id = 0; id < MUTATION_COUNT; ++id) game.run.discovered_mutations[id] = true;
+    for (int id = 0; id < ENV_COUNT && id < MAX_ENVIRONMENTS; ++id) game.run.survived_crises[id] = true;
+    {
+        int normal = 0;
+        for (int i = 0; i < ACHIEVEMENT_PLATINUM_INDEX; ++i) normal += ua_achievement_unlocked(&game, i);
+        assert(normal == ACHIEVEMENT_PLATINUM_INDEX);
+    }
+    assert(ua_achievement_unlocked(&game, ACHIEVEMENT_PLATINUM_INDEX));
+
+    /* 图鉴第 4 个页签：能切过去，且不产生任何条目按钮（成就页不是列表页） */
+    memset(&g_ui, 0, sizeof g_ui);
+    g_ui.overlay = UI_OVL_CODEX;
+    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_ACHIEVEMENT, &game);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+    screens_build(&g_ui.layout, &game, &g_ui);
+    int tabs = 0, entries = 0;
+    for (int i = 0; i < g_ui.layout.count; ++i) {
+        const UiButton *b = &g_ui.layout.items[i];
+        tabs += b->id == UI_BTN_CODEX_TAB;
+        entries += b->id == UI_BTN_CODEX_ENTRY;
+    }
+    assert(tabs == UI_CODEX_TAB_COUNT);
+    assert(entries == 0);
+
+    /* 越界页签不能被点进去 */
+    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_COUNT, &game);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+
+    puts("Achievements: table integrity, per-entry rules, platinum and 4th codex tab passed");
+}
+
 int main(void)
 {
     GameState game;
@@ -565,6 +691,7 @@ int main(void)
     test_ep_rule_text();
     test_next_event_preview();
     test_line_start_forbidden();
+    test_achievement_table();
     memset(&g_ui, 0, sizeof g_ui);
     g_ui.overlay = UI_OVL_TREE;
     screens_build(&g_ui.layout, &game, &g_ui);

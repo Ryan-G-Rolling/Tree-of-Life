@@ -777,6 +777,9 @@ typedef struct {
     int best_era;
     int best_evolution_points;
     double best_biomass;
+    /* 存档 v8 预留的成长成就位，目前没有任何读写方。
+     * 当前成就由 UI 从只读 GameState 实时派生（见 data/achievements.h 与
+     * ua_achievement_progress），刻意不落盘；要做「跨存档生涯成就」时再由存档层接手。 */
     unsigned int achievement_flags;
 } LegacyState;
 

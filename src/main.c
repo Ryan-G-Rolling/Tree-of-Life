@@ -570,6 +570,13 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_set_codex_tab(2);
     ui_debug_capture(&game, "shot_04c_codex_record.png");
 
+    /* 图鉴第四页：成就。fill_demo_late 已经点亮了一部分图鉴与危机，
+     * 这张用来核对 12 张卡的进度条长度、「已解锁/未解锁」配色，
+     * 以及页脚那句说明有没有和最后一行的卡贴在一起。 */
+    ui_debug_set_codex_tab(UI_CODEX_TAB_ACHIEVEMENT);
+    ui_debug_capture(&game, "shot_04f_codex_ach.png");
+    ui_debug_set_codex_tab(0);
+
     /* 图鉴详情：物种大图里的生境背景（石松林 → 湿地与森林）。
      * 大图与展台共用 habitat_draw，一张图就能核对两处是否一致。 */
     {
@@ -745,5 +752,5 @@ static void capture_screen(const GameState *base, const char *first_file)
     /* 生境样张：8 种大环境并排，核对"每个阶段站在什么地上" */
     ui_debug_capture_habitats("shot_11_habitats.png");
 
-    TraceLog(LOG_INFO, "shot capture done: 35 frames");
+    TraceLog(LOG_INFO, "shot capture done: 36 frames");
 }

@@ -224,12 +224,19 @@ const char *ua_legacy_effect(const GameState *game, int branch, int level, char 
 
 /* ================= B 侧：成就 ================= */
 
+/* 成就表在 data/achievements.h：名字、描述、判定口径、目标值都是内容数据。
+ * 这里只暴露查询接口，条数由表的长度决定，界面不写死循环上限。 */
 int ua_achievement_count(void);
 const char *ua_achievement_name(int index);
 const char *ua_achievement_desc(int index);
 
-/* 成就是否达成：从 discovered_species / survived_crises 实时派生，
-   不写回 GameState。B 若将来补 achievement_flags，只需在这里改判定源。 */
+/* 当前进度与目标：卡片画进度条和「3 / 4」时用，两者都可直接读。
+ * 目标值对「抵达封顶」是本纪元的阶段上限，会随纪元推进而变化。 */
+int ua_achievement_progress(const GameState *game, int index);
+int ua_achievement_target(const GameState *game, int index);
+
+/* 是否达成 = progress >= target。全部从只读 GameState 实时派生，
+   不写回、不落盘。B 若将来要做"跨存档生涯成就"，判定源只需换在这里。 */
 bool ua_achievement_unlocked(const GameState *game, int index);
 
 /* ================= 字体字符集 ================= */

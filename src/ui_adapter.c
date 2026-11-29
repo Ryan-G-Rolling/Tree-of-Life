@@ -20,6 +20,7 @@
 #include "evolution.h"
 #include "legacy.h"
 #include "codex.h"
+#include "achievements.h"
 
 /* ================= A 侧：经济与单轮升级 ================= */
 
@@ -863,56 +864,136 @@ const char *ua_legacy_effect(const GameState *game, int branch, int level, char 
 
 /* ================= B 侧：成就 ================= */
 
+/* 文案与目标值都在 data/achievements.h。这里只做一件事：把只读的 GameState
+ * 翻译成"当前进度"数值。所有取值都是纯查询 —— 不写回 GameState、不消耗随机数，
+ * 所以成就天然不落盘：AchievementState 里那个 achievement_flags 保留位依旧空着。 */
+
+static int achievement_species(const GameState *game, int from)
+{
+    int n = 0;
+    for (int i = from; i < SPECIES_COUNT; ++i)
+        if (game->run.discovered_species[i] || game->legacy.codex_species[i]) ++n;
+    return n;
+}
+
+static int achievement_mutations(const GameState *game)
+{
+    int n = 0;
+    for (int i = 0; i < MUTATION_COUNT; ++i)
+        if (game->run.discovered_mutations[i] || game->legacy.codex_mutations[i]) ++n;
+    return n;
+}
+
+static int achievement_rare_mutations(const GameState *game)
+{
+    int n = 0;
+    for (int i = 0; i < MUTATION_COUNT; ++i) {
+        if (!game->run.discovered_mutations[i] && !game->legacy.codex_mutations[i]) continue;
+        if (ua_mutation_is_rare(i)) ++n;
+    }
+    return n;
+}
+
+/* 危机按"种类"计，不按次数计：survived_crises 是逐类型台账。
+ * 从 1 起跳过常态环境（id 0 不是危机），与 environment_is_crisis 的口径一致。 */
+static int achievement_crises(const GameState *game)
+{
+    int n = 0;
+    for (int i = 1; i < ENV_COUNT && i < MAX_ENVIRONMENTS; ++i)
+        if (game->run.survived_crises[i]) ++n;
+    return n;
+}
+
+static int achievement_legacy_total(const GameState *game)
+{
+    int sum = 0;
+    for (int i = 0; i < 4; ++i) sum += game->legacy.levels[i];
+    return sum;
+}
+
+/* self_index 只对 ACH_M_NORMAL_DONE 有意义：白金的判定要排除白金自身，
+ * 否则"解锁其余全部"会变成自指。其余 metric 忽略这个参数。 */
+static int achievement_metric_value(const GameState *game, AchievementMetric metric,
+                                    int self_index)
+{
+    if (!game) return 0;
+
+    switch (metric) {
+    case ACH_M_DIVERGED:   return achievement_species(game, 1);
+    case ACH_M_SPECIES:    return achievement_species(game, 0);
+    case ACH_M_CRISES:     return achievement_crises(game);
+    case ACH_M_SLOTS:      return game->run.active_species_count;
+    case ACH_M_STAGE:      return ua_main_stage(game);
+    case ACH_M_ERA:        return game->run.era;
+    case ACH_M_MUTATIONS:  return achievement_mutations(game);
+    case ACH_M_RARE:       return achievement_rare_mutations(game);
+    case ACH_M_BUFFS:      return game->run.buff_collected;
+    case ACH_M_INSIGHT:    return game->run.insight_levels;
+    case ACH_M_LEGACY:     return achievement_legacy_total(game);
+    case ACH_M_NORMAL_DONE: {
+        int n = 0;
+        for (int i = 0; i < ACHIEVEMENT_COUNT; ++i) {
+            if (i == self_index || i == ACHIEVEMENT_PLATINUM_INDEX) continue;
+            if (ua_achievement_unlocked(game, i)) ++n;
+        }
+        return n;
+    }
+    default:               return 0;
+    }
+}
+
 int ua_achievement_count(void)
 {
-    return 3;
+    return ACHIEVEMENT_COUNT;
 }
 
 const char *ua_achievement_name(int index)
 {
-    switch (index) {
-    case 0: return "第一次分化";
-    case 1: return "渡过危机";
-    case 2: return "图鉴收集者";
-    default: return "-";
-    }
+    if (index < 0 || index >= ACHIEVEMENT_COUNT) return "-";
+    return kAchievementTable[index].name;
 }
 
 const char *ua_achievement_desc(int index)
 {
-    switch (index) {
-    case 0: return "完成一次物种分化";
-    case 1: return "在一次环境危机中存活";
-    case 2: return "累计发现 4 个不同物种";
-    default: return "";
-    }
+    if (index < 0 || index >= ACHIEVEMENT_COUNT) return "";
+    return kAchievementTable[index].desc;
 }
 
-/* 成就判定从玩家状态实时派生：B 不写 achievement_flags，UI 也不写回 GameState。
- * 这样成就页在真实存档上立刻有内容，不依赖后续 B 补字段。 */
+/* 目标值。两条 ACH_T_DYNAMIC 条目在这里才定型：
+ *   抵达封顶 → 本纪元阶段上限（8/10/13 由 evolution_era_stage_cap 提供，
+ *               UI 不写死数字，纪元推进后同一条成就的门槛自动跟着变）
+ *   白金大神 → 除自己以外的条目数 */
+int ua_achievement_target(const GameState *game, int index)
+{
+    if (index < 0 || index >= ACHIEVEMENT_COUNT) return 0;
+
+    int target = kAchievementTable[index].target;
+    if (target != ACH_T_DYNAMIC) return target;
+
+    if (kAchievementTable[index].metric == ACH_M_STAGE) {
+        int cap = ua_era_stage_cap(game);
+        return cap > 0 ? cap : 1;
+    }
+    return ACHIEVEMENT_COUNT - 1;
+}
+
+/* 当前进度（已按目标夹紧，进度条不会画成 120%）。 */
+int ua_achievement_progress(const GameState *game, int index)
+{
+    if (index < 0 || index >= ACHIEVEMENT_COUNT) return 0;
+
+    int value = achievement_metric_value(game, kAchievementTable[index].metric, index);
+    int target = ua_achievement_target(game, index);
+    if (value < 0) value = 0;
+    if (target > 0 && value > target) value = target;
+    return value;
+}
+
+/* 达成与否完全由「进度 ≥ 目标」推出，不再单写一套条件，避免两处口径漂移。 */
 bool ua_achievement_unlocked(const GameState *game, int index)
 {
-    if (!game) return false;
-    switch (index) {
-    case 0: {
-        for (int id = 1; id < SPECIES_COUNT; ++id)
-            if (game->run.discovered_species[id] || game->legacy.codex_species[id]) return true;
-        return false;
-    }
-    case 1: {
-        for (int id = 1; id < ENV_COUNT && id < MAX_ENVIRONMENTS; ++id)
-            if (game->run.survived_crises[id]) return true;
-        return false;
-    }
-    case 2: {
-        int count = 0;
-        for (int id = 0; id < SPECIES_COUNT; ++id)
-            if (game->run.discovered_species[id] || game->legacy.codex_species[id]) ++count;
-        return count >= 4;
-    }
-    default:
-        return false;
-    }
+    if (!game || index < 0 || index >= ACHIEVEMENT_COUNT) return false;
+    return ua_achievement_progress(game, index) >= ua_achievement_target(game, index);
 }
 
 /* ================= 字体字符集 ================= */
