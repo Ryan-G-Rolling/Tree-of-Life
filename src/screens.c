@@ -5113,10 +5113,11 @@ static void draw_codex_detail(const GameState *game, const UIState *S)
     if (found) {
         const char *sci = codex_science((CodexKind)S->codex_detail_kind, S->codex_detail_id);
         if (sci && sci[0]) {
+            ui_text("科普小知识", panel.x + 28.0f, panel.y + 312.0f, F_CAPTION, accent);
             char rows[8][192];
             int n = wrap_text_limited(sci, panel.width - 56.0f, F_BODY, 8, rows);
             for (int i = 0; i < n; ++i)
-                ui_text(rows[i], panel.x + 28.0f, panel.y + 316.0f + (float)i * 21.0f,
+                ui_text(rows[i], panel.x + 28.0f, panel.y + 338.0f + (float)i * 21.0f,
                         F_BODY, COL_TEXT);
         }
     }

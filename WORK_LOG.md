@@ -935,3 +935,12 @@ gameplay + codex 全过；`test-layout` 10 组全过。4K 核对 `shot_04d`（�
 - 首轮修复 `d9a62fb` 的 Linux CI 全部通过（含默认 LeakSanitizer）；Windows 编译通过后，cmd 将 `build/test_b.exe` 误解析成根目录 `build.bat`，进入交互构建脚本并因 runner 没有等线字体失败。
 - `Makefile` 增加 RUN_EXE：Windows 测试可执行文件统一转反斜杠路径，POSIX 保持原路径；覆盖核心、sanitizer、布局与点击反馈测试。未通过补字体掩盖错误入口。
 - 本地用 make -n 检查两平台展开；最终 Windows 执行结果继续由 GitHub Actions 验证。本条随后续修复同步 main。
+
+## 2026-11-29 · Codex · 卡片三句科普
+
+- 核查：main 原有图鉴科普接线，但旧正文混入收益/报价与阶段模板，不能只靠已有字段证明玩家看到的是科普；本轮按用户要求整理为简短知识正文。
+- `tools/gen_codex_science.py` 与 `src/codex.c`：264 个物种、282 个突变全部提供三句正文（57–83 字）；按中英文名称匹配生物学/技术主题，同类共享知识，未匹配条目按生态或突变基础概念说明。移除收益与门票填充句，区分现实机制、假说和幻想设定。生成器保留源文件换行格式，重复运行结果一致。
+- `src/screens.c`：图片下正文新增「科普小知识」标题；正文下移 22 px，8 行上限末行底部约 panel.y+506，仍在返回按钮上方。已发现条目显示正文，锁定条目保持原行为。
+- `include/ui_glyphs.h` 重生成至 1679 字形；README 更新说明。`tests/test_codex.c` 覆盖全部 546 条科普非空、三至四句、长度上限与非法 ID 查找。
+- 验证：make test 全部通过（28 组 / 130,907 项规则、36 接线、集成、模拟 60 分钟、gameplay、codex）；test-layout 10 组通过；screens.c/codex.c 严格语法检查通过；生成器幂等检查通过。未运行图形窗口或重拍截图，未构建 Windows exe，现有旧程序需重新编译才能显示改动。
+- 收尾：清除本轮 build/、tools/__pycache__/、/tmp 下临时改写脚本与测试日志；保留构建依赖。本条随改动提交并推送 origin/main，未改游戏数值与存档。
