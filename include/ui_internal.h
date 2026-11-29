@@ -72,6 +72,7 @@ typedef enum {
     UI_BTN_TREE_NODE,           /* 进化树节点：target_id = 物种，选中后高亮它的整条路线 */
     UI_BTN_TREE_SKY,            /* 星图空白区：按住拖动平移（不关闭弹层） */
     UI_BTN_TREE_RESET,          /* 星图：复位缩放与平移 */
+    UI_BTN_TREE_MODE,           /* 星图：环状 / 树状 视图切换（不改 GameState） */
     UI_BTN_CLOSE_OVERLAY,       /* 仅关闭弹层 */
     UI_BTN_CODEX_TAB,           /* option = 0 物种 / 1 突变 / 2 记录 / 3 成就 */
     UI_BTN_STORE_TAB,           /* 主界面商店页签：option = 0 机能 / 1 分化 */
@@ -155,6 +156,9 @@ typedef struct {
     int store_tab;    /* 主界面商店：0 机能升级 / 1 分支分化 */
     int info_tab;     /* 主界面情报面板：0 下一步 / 1 产出 / 2 纪录 */
     int tree_sel;     /* 进化树选中的物种，-1 表示跟随主谱系 */
+    /* 星图视图形态：0 环状（默认，一圈一阶段）/ 1 树状（一列一阶段）。
+     * 两种布局共用同一套 pan/zoom 与节点按钮，切换时只换几何来源。 */
+    int tree_mode;
     /* 星图视图：以圆心为原点缩放，再叠加平移。默认 1.0/0/0 看全貌 */
     float tree_zoom;
     float tree_pan_x, tree_pan_y;
@@ -368,6 +372,10 @@ Vector2 screens_buff_factor_pos(const GameState *game, const UIState *state);
 Vector2 screens_tree_center(void);
 float screens_tree_pan_limit(const GameState *game);
 
+/* 星图：把镜头摆到「该看的地方」。环状 = 1.0 看全貌；树状 = 对准已点亮的包围盒
+ * （整幅 2940×1674，1.0 只看得见四列）。切换视图与「复位」共用。 */
+void screens_tree_focus(const GameState *game, float *zoom, float *pan_x, float *pan_y);
+
 /* 突变图谱：鼠标落在哪个物种盒子的可滚动网格里。
  * 绘制与滚轮共用同一套几何（盒子布局 + 网格区），避免两处各算一遍出现错位。
  * slot = -1 表示没命中；row_h 是滚轮一格的步长；max_scroll = 0 表示装得下。 */
@@ -391,6 +399,10 @@ int  screens_tree_link_path(Vector2 a, Vector2 b, Vector2 g, float rx, float ry,
                             bool same_ring, const Vector2 *block, int block_n,
                             Vector2 out[], int cap);
 bool screens_tree_path_touches(const Vector2 *pts, int n, Vector2 center, float radius);
+
+/* 星图布局探测（测试用）：取某物种在 mode=0 环状 / mode=1 树状 下的世界坐标。
+ * 用来锁住"树状一列一阶段"这条契约 —— 同阶段同 x、x 随阶段单调递增。 */
+Vector2 screens_tree_node_pos(const GameState *game, int mode, int species_id);
 
 /* 调试/截图用：强制切到某个页面或弹层（只在 --shot 模式下由 main.c 调用） */
 void ui_debug_force(UiScreen screen, UiOverlay overlay);

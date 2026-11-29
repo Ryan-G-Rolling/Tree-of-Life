@@ -655,6 +655,31 @@ static void capture_screen(const GameState *base, const char *first_file)
     g_ui.tree_pan_x = 0.0f;
     g_ui.tree_pan_y = 0.0f;
 
+    /* 树状视图：一列一阶段、越右越晚。与环状共用 pan/zoom 和节点按钮，
+     * 切换只换几何来源（顶栏「树状」或 L 键）。这张用来核对：列是否对齐、
+     * 同列旁支的虚线括号有没有压到邻居、跨列 S 形是否绕开中间列的节点。 */
+    g_ui.tree_mode = 1;
+    screens_tree_focus(&game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
+    g_ui.tree_sel = SPECIES_CHITIN_REEF;
+    ui_debug_capture(&game, "shot_05h_tree_columns.png");
+    g_ui.tree_sel = -1;
+
+    /* 树状放大：全览时 zoom 0.34 只看得见点，名字要 0.6 以上才画。
+     * 把镜头推到「几丁质礁」并放大到 1.05，核对同列括号、跨列 S 形和标签方向。 */
+    {
+        Vector2 c = screens_tree_center();
+        Vector2 p = screens_tree_node_pos(&game, 1, SPECIES_CHITIN_REEF);
+        g_ui.tree_zoom = 1.05f;
+        g_ui.tree_pan_x = -(p.x - c.x) * g_ui.tree_zoom;
+        g_ui.tree_pan_y = -(p.y - c.y) * g_ui.tree_zoom;
+        g_ui.tree_sel = SPECIES_CHITIN_REEF;   /* 选中与镜头必须指向同一个物种 */
+    }
+    ui_debug_capture(&game, "shot_05i_tree_detail.png");
+    g_ui.tree_sel = -1;
+
+    g_ui.tree_mode = 0;
+    screens_tree_focus(&game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
+
     /* 星图缩放：滚轮放大约 1.9 倍并向右下平移，验证节点/连线/标签跟着视图走 */
     g_ui.tree_zoom = 1.9f;
     g_ui.tree_pan_x = -110.0f;
@@ -734,6 +759,33 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_force(UI_SCREEN_MAIN, UI_OVL_NONE);
     ui_debug_capture(&game, "shot_08c_boon.png");
 
+    /* v27 资源封锁：只压四类产出、人口伤害按原倍率走。横幅改用琥珀色，
+     * chip 同时写「产出 55% · 线 80%」—— 两个数都要在，否则玩家会去查
+     * 为什么采集变慢却看不出任何提示。 */
+    fill_demo_late(&game);
+    game.phase = PHASE_RUNNING;
+    game.run.current_environment_id = ENV_NUTRIENT_LOCKDOWN;
+    game.run.environment_time_left = 30.0;
+    game.run.event_interval_left = 0.0;
+    game.run.next_environment_id = -1;
+    game.run.crisis_start_population = game.run.active_species[0].population;
+    game.run.crisis_min_population = game.run.active_species[0].population * 0.98;
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_NONE);
+    ui_debug_capture(&game, "shot_08d_lockdown.png");
+
+    /* v27 新灾难的另一支：永冻（冰蓝）。连同上面两张，一眼能看出
+     * 26 类危机不再是同一条红闪。 */
+    fill_demo_late(&game);
+    game.phase = PHASE_RUNNING;
+    game.run.current_environment_id = ENV_PERMAFROST;
+    game.run.environment_time_left = 24.0;
+    game.run.event_interval_left = 0.0;
+    game.run.next_environment_id = -1;
+    game.run.crisis_start_population = game.run.active_species[0].population;
+    game.run.crisis_min_population = game.run.active_species[0].population * 0.91;
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_NONE);
+    ui_debug_capture(&game, "shot_08e_permafrost.png");
+
     /* 终局形态：奇点（黑洞 + 吸积盘 + 光子环），展示形态引擎的第 10 类 */
     fill_demo_singularity(&game);
     ui_debug_force(UI_SCREEN_MAIN, UI_OVL_NONE);
@@ -780,5 +832,5 @@ static void capture_screen(const GameState *base, const char *first_file)
     /* 生境样张：8 种大环境并排，核对"每个阶段站在什么地上" */
     ui_debug_capture_habitats("shot_11_habitats.png");
 
-    TraceLog(LOG_INFO, "shot capture done: 37 frames");
+    TraceLog(LOG_INFO, "shot capture done: 43 frames");
 }

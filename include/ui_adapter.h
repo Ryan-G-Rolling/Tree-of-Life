@@ -162,6 +162,18 @@ int ua_environment_trait(int environment_id);
    不参与任何伤害计算。 */
 bool ua_environment_is_crisis(int environment_id);
 
+/* 环境总数（含常态与正面事件，v27 起 39）。遍历一律用它，不要再用
+ * MAX_ENVIRONMENTS —— 后者是结构上限（40），多出来的那一格没有名字。 */
+int ua_environment_count(void);
+
+/* v27 方案 2a：资源封锁系数。1.0 = 不封锁；0.55 / 0.65 / 0.70 = 只压
+ * ATP/生物量/DNA/理念产出，人口伤害仍是原倍率。界面只用它写一行说明，
+ * 不参与乘算 —— 产出计算在规则层。 */
+double ua_environment_production_scale(int environment_id);
+
+/* production_scale < 1 即封锁型。判据收在适配层，界面不写 0.99 这种阈值。 */
+bool ua_environment_is_lockdown(int environment_id);
+
 /* 倒计时一次给全：remaining 剩多少秒、total 这一段总共多少秒、in_event 是否在事件中。
  *
  * 为什么需要它：常态海洋阶段 RunState.environment_time_left 恒为 0，真正的倒计时

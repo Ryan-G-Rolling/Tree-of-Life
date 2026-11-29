@@ -246,10 +246,13 @@ void ui_handle_local_button(const UiButton *b, const GameState *game)
     case UI_BTN_TREE_SKY:
         /* 空白区的按下由拖拽逻辑处理（见 ui_render），这里不发动作、不关弹层 */
         break;
+    case UI_BTN_TREE_MODE:
+        /* 只换几何来源，不动 GameState；镜头跟着落到新视图该看的位置 */
+        g_ui.tree_mode = g_ui.tree_mode ? 0 : 1;
+        screens_tree_focus(game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
+        break;
     case UI_BTN_TREE_RESET:
-        g_ui.tree_pan_x = 0.0f;
-        g_ui.tree_pan_y = 0.0f;
-        g_ui.tree_zoom = 1.0f;
+        screens_tree_focus(game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
         break;
     case UI_BTN_CODEX_TAB:
         if (b->option < 0 || b->option >= UI_CODEX_TAB_COUNT) break;
@@ -639,6 +642,10 @@ bool ui_update(const GameState *game, GameAction *pending_action)
     /* 键盘快捷键 */
     if (g_ui.overlay != UI_OVL_NONE) {
         if (input_key_pressed(KEY_ESCAPE)) ui_dismiss_overlay();
+        else if (g_ui.overlay == UI_OVL_TREE && input_key_pressed(KEY_L)) {
+            g_ui.tree_mode = g_ui.tree_mode ? 0 : 1;
+            screens_tree_focus(game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
+        }
     } else if (g_ui.screen == UI_SCREEN_MAIN) {
         if (input_key_pressed(KEY_SPACE)) {
             if (pending_action) { pending_action->type = ACTION_CLICK_ATP; has_action = true; }

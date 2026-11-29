@@ -620,6 +620,21 @@ bool ua_environment_is_crisis(int environment_id)
     return environment_is_crisis(environment_id);
 }
 
+int ua_environment_count(void)
+{
+    return ENV_COUNT;
+}
+
+double ua_environment_production_scale(int environment_id)
+{
+    return environment_production_scale(environment_id);
+}
+
+bool ua_environment_is_lockdown(int environment_id)
+{
+    return environment_production_scale(environment_id) < 0.999;
+}
+
 void ua_environment_timer(const GameState *game, double *remaining, double *total, bool *in_event)
 {
     double rem = 0.0;

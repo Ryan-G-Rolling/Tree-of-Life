@@ -2287,10 +2287,14 @@ static void draw_env_banner(const GameState *game)
     bool in_event = false;
     ua_environment_timer(game, &remaining, &total, &in_event);
     bool crisis = in_event && ua_environment_is_crisis(env);
-    Color accent = crisis ? COL_BAD : COL_ACCENT;
+    /* v27 方案 2a：资源封锁型不掉人口、只把四类产出压低。用琥珀而不是红 ——
+     * 红色在别的危机里意味着"正在掉人口"，这里用红会让玩家以为自己在流血。 */
+    bool lockdown = crisis && ua_environment_is_lockdown(env);
+    Color accent = lockdown ? (Color){ 255, 190, 110, 255 }
+                            : (crisis ? COL_BAD : COL_ACCENT);
 
     ui_panel(r, R_CARD, crisis ? COL_BAD_SURFACE : COL_PANEL, Fade(accent, 0.40f));
-    if (crisis) ui_halo(r, R_CARD, COL_BAD, 0.10f);
+    if (crisis) ui_halo(r, R_CARD, accent, 0.10f);
 
     char tbuf[32];
     ui_fmt_time(remaining, tbuf, (int)sizeof(tbuf));
@@ -2317,8 +2321,15 @@ static void draw_env_banner(const GameState *game)
     char chip_txt[64];
     if (crisis) {
         double ratio = ua_crisis_pass_ratio(game);
-        snprintf(chip_txt, sizeof(chip_txt), "危机中 · 存活线 %d%%",
-                 (int)lround(ratio * 100.0));
+        int line = (int)lround(ratio * 100.0);
+        if (lockdown) {
+            /* 封锁型两件事都得说：产出被压到几成、存活线仍在哪。
+             * 只写"危机中"会让玩家去查为什么采集变慢。 */
+            int prod = (int)lround(ua_environment_production_scale(env) * 100.0);
+            snprintf(chip_txt, sizeof(chip_txt), "产出 %d%% · 线 %d%%", prod, line);
+        } else {
+            snprintf(chip_txt, sizeof(chip_txt), "危机中 · 存活线 %d%%", line);
+        }
     } else {
         snprintf(chip_txt, sizeof(chip_txt), "%s", in_event ? "丰饶期" : "稳定期");
     }
@@ -3527,6 +3538,25 @@ static Color crisis_tint(int env)
     case ENV_COLD_CURRENT:    return (Color){ 150, 205, 255, 255 };
     case ENV_SPORE_CLOUD:     return (Color){ 176, 202, 118, 255 };
     case ENV_OXYGEN_PULSE:    return COL_TEAL;
+    /* v27：B 这一轮把危机扩到 26 类，新加的 15 类原本全落到默认红 ——
+     * 半个月里每场灾难都是一样的红闪，玩家分不出是紫外线还是永冻。
+     * 按"什么压在头上"给色：辐射紫、缺氧深蓝、资源枯竭沙金、磁暴品红。 */
+    case ENV_UV_BURST:          return (Color){ 196, 140, 255, 255 };
+    case ENV_METHANE_BURST:     return (Color){ 150, 220, 190, 255 };
+    case ENV_ICE_STORM:         return (Color){ 170, 215, 255, 255 };
+    case ENV_ALGAL_BLOOM_TOXIN: return (Color){ 120, 200, 130, 255 };
+    case ENV_ORBITAL_DUST:      return (Color){ 174, 164, 152, 255 };
+    /* 资源封锁三兄弟统一走琥珀：它们不掉人口，压的是产出，红色会误导 */
+    case ENV_NUTRIENT_LOCKDOWN: return (Color){ 255, 190, 110, 255 };
+    case ENV_DEEP_HYPOXIA:      return (Color){ 96, 136, 206, 255 };
+    case ENV_SILICATE_DEPLETION:return (Color){ 214, 188, 138, 255 };
+    case ENV_GEOMAGNETIC_STORM: return (Color){ 220, 130, 200, 255 };
+    case ENV_SUPERVOLCANO:      return (Color){ 240, 110, 70, 255 };
+    case ENV_RED_TIDE:          return (Color){ 222, 86, 108, 255 };
+    case ENV_DROUGHT:           return (Color){ 232, 182, 110, 255 };
+    case ENV_MICROPLASTICS:     return (Color){ 182, 172, 202, 255 };
+    case ENV_SOLAR_STORM:       return (Color){ 206, 172, 255, 255 };
+    case ENV_PERMAFROST:        return (Color){ 190, 220, 255, 255 };
     default:                  return COL_BAD;
     }
 }
@@ -4425,6 +4455,9 @@ static void build_overlay(UiLayout *L, const GameState *game, const UIState *S)
                     (Rectangle){ p.x - hit, p.y - hit, hit * 2.0f, hit * 2.0f },
                     i, 0, true);
         }
+        btn_add(L, UI_BTN_TREE_MODE,
+                (Rectangle){ panel.x + panel.width - 306.0f, panel.y + 16.0f, 76.0f, 36.0f },
+                0, 0, true);
         btn_add(L, UI_BTN_TREE_RESET,
                 (Rectangle){ panel.x + panel.width - 216.0f, panel.y + 16.0f, 76.0f, 36.0f },
                 0, 0, true);
@@ -5224,8 +5257,10 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
         {
             int sp = 0, mu = 0, cr = 0, lv = 0, ml = ua_legacy_max_level();
             int env_total = 0;
-            for (int i = 0; i < MAX_ENVIRONMENTS; ++i) {
-                if (!ua_environment_name(i)) break;
+            /* 用环境总数遍历：MAX_ENVIRONMENTS 是结构上限（40），
+             * 末位没有名字，早先靠「名字为空就 break」收尾，名字改成 "Unknown"
+             * 之后就失效了。v27 环境从 18 涨到 39，这里必须按真实条数走。 */
+            for (int i = 0; i < ua_environment_count(); ++i) {
                 if (!ua_environment_is_crisis(i)) continue;
                 env_total++;
                 if (game->run.survived_crises[i]) cr++;
@@ -5426,6 +5461,26 @@ float screens_tree_pan_limit(const GameState *game)
     return 540.0f * z + 140.0f;
 }
 
+/* 切换视图或按「复位」时把镜头摆到该看的地方。
+ * 环状：1.0 / 居中，整张图刚好落在画框里。
+ * 树状：全幅 2940×1674，按画框高度取 0.34，14 列一次看全。这里刻意不做
+ * 「对准已点亮包围盒」——每列 27 个槽位纵向铺满，只要视野跨过两列以上，
+ * 高度就会把 zoom 压回 0.3，聚焦与全览是同一个结果；不如直接给全览，
+ * 细节靠滚轮放大。 */
+void screens_tree_focus(const GameState *game, float *zoom, float *pan_x, float *pan_y)
+{
+    (void)game;
+    if (g_ui.tree_mode == 1) {
+        *zoom = 0.34f;
+        *pan_x = 0.0f;
+        *pan_y = 0.0f;
+        return;
+    }
+    *zoom = 1.0f;
+    *pan_x = 0.0f;
+    *pan_y = 0.0f;
+}
+
 /* 地图坐标 → 屏幕坐标：以圆心为原点缩放，再叠加平移 */
 static Vector2 tree_view(Vector2 p)
 {
@@ -5449,6 +5504,199 @@ static void tree_order_dfs(int id, int *next, int guard)
     for (int k = 0; k < s_kidn[id]; ++k) tree_order_dfs(s_kid[id][k], next, guard + 1);
 }
 
+/* ---------------- 树状视图：一列一阶段 ----------------
+ *
+ * 环状视图把同一阶段的物种铺在一个椭圆上，越外越晚；树状视图把它们改成竖排的
+ * 一列，横向仍然是「越右越晚」。两种视图共用 pan/zoom、节点按钮和选中路线，
+ * 只换几何来源，所以点得到的位置和看得到的位置不会错位。
+ *
+ * 列宽/行高按 264 个物种定：14 列 × 210 = 2940，27 槽 × 62 = 1674。整幅比面板
+ * 大一个量级，靠滚轮缩放浏览 —— 初始视野由 screens_tree_focus() 对准已点亮区域。
+ *
+ * 层内不是简单居中：阶段 0 只有 11 个物种却要占 27 个槽位，居中会让根的 27 条
+ * 子边塌成一把扇子（离线原型第一版就是这样）。改成「重心法 + 保序回归」，
+ * 槽位浮点化，节点跟着父/子的平均位置散开，只保留「相邻至少一格」的约束。 */
+#define TREE_COL_W 210.0f
+#define TREE_ROW_H 62.0f
+#define TREE_COL_ITER 10
+
+static int   s_col_kid[SPECIES_COUNT][SPECIES_COUNT];
+static int   s_col_kidn[SPECIES_COUNT];
+static int   s_col_rank[SPECIES_COUNT];
+static float s_col_slot[SPECIES_COUNT];
+
+/* 保序回归：给定每格的目标槽位，求「顺序不变 + 相邻至少 1 格」的最近解。
+ * 做法是把 t_i - i 做一次 PAV 池化，再还原成槽位。n ≤ 27，栈上算完。 */
+static void tree_isotonic(const float *tgt, int n, float lo, float hi, float *out)
+{
+    if (n <= 0) return;
+    if (n == 1) {
+        float v = tgt[0];
+        if (v < lo) v = lo;
+        if (v > hi) v = hi;
+        out[0] = v;
+        return;
+    }
+
+    float bs[SPECIES_COUNT], bc[SPECIES_COUNT];
+    int bn = 0;
+    for (int i = 0; i < n; ++i) {
+        bs[bn] = tgt[i] - (float)i;
+        bc[bn] = 1.0f;
+        ++bn;
+        while (bn > 1 && bs[bn - 2] / bc[bn - 2] > bs[bn - 1] / bc[bn - 1] + 1e-6f) {
+            bs[bn - 2] += bs[bn - 1];
+            bc[bn - 2] += bc[bn - 1];
+            --bn;
+        }
+    }
+    int idx = 0;
+    for (int b = 0; b < bn; ++b) {
+        int cnt = (int)(bc[b] + 0.5f);
+        for (int k = 0; k < cnt; ++k) {
+            out[idx] = bs[b] / bc[b] + (float)idx;
+            ++idx;
+        }
+    }
+
+    float mn = out[0], mx = out[n - 1];
+    if (mx - mn > hi - lo) {
+        float k = (hi - lo) / (mx - mn);
+        for (int i = 0; i < n; ++i) out[i] = lo + (out[i] - mn) * k;
+    }
+    /* 压缩后间距可能不足一格，正向推一遍；n-1 ≤ hi-lo 保证推完放得下 */
+    for (int i = 1; i < n; ++i) {
+        if (out[i] < out[i - 1] + 1.0f) out[i] = out[i - 1] + 1.0f;
+    }
+    if (out[n - 1] > hi) {
+        float d = out[n - 1] - hi;
+        for (int i = 0; i < n; ++i) out[i] -= d;
+    }
+    if (out[0] < lo) {
+        float d = lo - out[0];
+        for (int i = 0; i < n; ++i) out[i] += d;
+    }
+}
+
+static void tree_col_dfs(int id, int *next, int guard)
+{
+    if (guard > SPECIES_COUNT) return;
+    if (s_col_rank[id] >= 0) return;
+    s_col_rank[id] = (*next)++;
+    for (int k = 0; k < s_col_kidn[id]; ++k) tree_col_dfs(s_col_kid[id][k], next, guard + 1);
+}
+
+static void tree_layout_columns(Vector2 node[SPECIES_COUNT], int parent_of[SPECIES_COUNT])
+{
+    for (int i = 0; i < SPECIES_COUNT; ++i) {
+        s_col_kidn[i] = 0;
+        s_col_rank[i] = -1;
+        /* 树状视图用数据表里的第一父种：它就是 B 写在表里的主亲缘，
+         * 和环状视图那套「阶段更早的最晚祖先」不必一致，各自服务各自的可读性。 */
+        int ps[4];
+        int n = ua_species_parents(i, ps, 4);
+        parent_of[i] = (n > 0 && ps[0] >= 0 && ps[0] < SPECIES_COUNT && ps[0] != i) ? ps[0] : -1;
+        int p = parent_of[i];
+        if (p >= 0 && s_col_kidn[p] < SPECIES_COUNT) s_col_kid[p][s_col_kidn[p]++] = i;
+    }
+    parent_of[0] = -1;
+
+    int next = 0;
+    tree_col_dfs(0, &next, 0);
+    for (int i = 0; i < SPECIES_COUNT; ++i) if (s_col_rank[i] < 0) s_col_rank[i] = next++;
+
+    int maxst = tree_max_stage();
+    int maxn = 1;
+    for (int st = 0; st <= maxst; ++st) {
+        int c = 0;
+        for (int i = 0; i < SPECIES_COUNT; ++i) if (ua_species_stage(i) == st) ++c;
+        if (c > maxn) maxn = c;
+    }
+
+    int layer[SPECIES_COUNT];
+    for (int st = 0; st <= maxst; ++st) {
+        int n = 0;
+        for (int i = 0; i < SPECIES_COUNT; ++i) if (ua_species_stage(i) == st) layer[n++] = i;
+        if (n <= 0) continue;
+
+        /* 初始序：先序遍历，同父的兄弟相邻 */
+        for (int a = 1; a < n; ++a) {
+            int v = layer[a], b = a - 1;
+            while (b >= 0 && s_col_rank[layer[b]] > s_col_rank[v]) { layer[b + 1] = layer[b]; --b; }
+            layer[b + 1] = v;
+        }
+        float hi = (float)(maxn - 1);
+        for (int k = 0; k < n; ++k) {
+            s_col_slot[layer[k]] = (n == 1) ? hi * 0.5f : (float)k * hi / (float)(n - 1);
+        }
+    }
+
+    /* 重心法：向下用父的平均、向上用子的平均，交替 10 轮。层内 ≤27 个，
+     * 直接插入排序；槽位值当场被保序回归重写，下一层立刻用得到。 */
+    float tgt[SPECIES_COUNT], res[SPECIES_COUNT];
+    for (int it = 0; it < TREE_COL_ITER; ++it) {
+        bool down = (it % 2) == 0;
+        int from = down ? 1 : maxst - 1;
+        int to = down ? maxst : 0;
+        int step = down ? 1 : -1;
+        for (int st = from; down ? st <= to : st >= to; st += step) {
+            int n = 0;
+            for (int i = 0; i < SPECIES_COUNT; ++i) if (ua_species_stage(i) == st) layer[n++] = i;
+            if (n <= 0) continue;
+
+            for (int k = 0; k < n; ++k) {
+                int v = layer[k];
+                float sum = 0.0f;
+                int cnt = 0;
+                if (down) {
+                    if (parent_of[v] >= 0) { sum = s_col_slot[parent_of[v]]; cnt = 1; }
+                } else {
+                    for (int q = 0; q < s_col_kidn[v]; ++q) {
+                        sum += s_col_slot[s_col_kid[v][q]];
+                        ++cnt;
+                    }
+                }
+                tgt[k] = cnt > 0 ? sum / (float)cnt : s_col_slot[v];
+            }
+
+            /* 按目标排序后一起解，顺序变了 slot 也要跟着重排 */
+            for (int a = 1; a < n; ++a) {
+                float tv = tgt[a];
+                int vv = layer[a];
+                int b = a - 1;
+                while (b >= 0 && tgt[b] > tv) { tgt[b + 1] = tgt[b]; layer[b + 1] = layer[b]; --b; }
+                tgt[b + 1] = tv;
+                layer[b + 1] = vv;
+            }
+
+            tree_isotonic(tgt, n, 0.0f, (float)(maxn - 1), res);
+            for (int k = 0; k < n; ++k) s_col_slot[layer[k]] = res[k];
+        }
+    }
+
+    /* 根摆到本列中间：它的子节点铺满整列，根偏在哪一侧扇形就往哪边歪 */
+    {
+        int n = 0;
+        for (int i = 0; i < SPECIES_COUNT; ++i) if (ua_species_stage(i) == 0) layer[n++] = i;
+        for (int k = 0; k < n; ++k) {
+            if (layer[k] != 0) continue;
+            float mid = (n > 1) ? (float)(n / 2) / (float)(n - 1) * (float)(maxn - 1)
+                                : (float)(maxn - 1) * 0.5f;
+            s_col_slot[0] = mid;
+            break;
+        }
+    }
+
+    Vector2 c = tree_center();
+    float total_w = (float)(maxst + 1) * TREE_COL_W;
+    float total_h = (float)maxn * TREE_ROW_H;
+    for (int i = 0; i < SPECIES_COUNT; ++i) {
+        int st = ua_species_stage(i);
+        node[i] = (Vector2){ c.x - total_w * 0.5f + ((float)st + 0.5f) * TREE_COL_W,
+                             c.y - total_h * 0.5f + (s_col_slot[i] + 0.5f) * TREE_ROW_H };
+    }
+}
+
 /* 星图布局。build_overlay（放节点按钮）与 draw_tree_overlay（画）共用同一份几何，
    避免“看得到的位置”和“点得到的位置”对不上。
    parent_of[] 输出主亲本（-1 表示根）；sib[] 仅层状布局用，这里保留参数占位。
@@ -5459,6 +5707,11 @@ static void tree_order_dfs(int id, int *next, int guard)
 static void tree_layout(Vector2 node[SPECIES_COUNT], int parent_of[SPECIES_COUNT],
                         int sib[SPECIES_COUNT])
 {
+    if (g_ui.tree_mode == 1) {
+        tree_layout_columns(node, parent_of);
+        if (sib) for (int i = 0; i < SPECIES_COUNT; ++i) sib[i] = 0;
+        return;
+    }
     for (int i = 0; i < SPECIES_COUNT; ++i) {
         s_kidn[i] = 0;
         s_order[i] = -1;
@@ -5527,7 +5780,20 @@ static void tree_layout(Vector2 node[SPECIES_COUNT], int parent_of[SPECIES_COUNT
     node[0] = c;
 }
 
-static float tree_node_r(void) { return 8.0f; }
+static float tree_node_r(void)
+{
+    /* 树状全览时 zoom 只有 0.34，8px 半径缩到 2.7px，264 个节点会糊成一片点尘。
+     * 给一个「屏幕上不小于 3.2px」的地板：半径按 zoom 反算回去。命中框与避让
+     * 半径都读这个函数，所以放大后点得到的位置仍然对得上。 */
+    if (g_ui.tree_mode == 1) {
+        float z = g_ui.tree_zoom > 0.05f ? g_ui.tree_zoom : 1.0f;
+        float r = 3.2f / z;
+        if (r < 8.0f) r = 8.0f;
+        if (r > 20.0f) r = 20.0f;
+        return r;
+    }
+    return 8.0f;
+}
 
 static void draw_nebula(Vector2 c, float rad, Color col, float a){
     for (int i = 0; i < 30; ++i) {
@@ -5727,7 +5993,80 @@ static TreeLinkPath tree_plan_link(Vector2 a, Vector2 b, Vector2 g, float rx, fl
     return out;
 }
 
-/* 按折线画。dashed 时走 dash/gap 周期——同阶段线靠这个和实线一眼分开。 */
+/* 三次贝塞尔采样，控制点由调用方给 */
+static int tree_cubic_pts(Vector2 a, Vector2 c0, Vector2 c1, Vector2 b,
+                          Vector2 *out, int cap)
+{
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = sqrtf(dx * dx + dy * dy);
+    int n = (int)(len / 9.0f) + 9;
+    if (n > cap) n = cap;
+    if (n < 8) n = 8;
+    for (int i = 0; i < n; ++i) {
+        float t = (float)i / (float)(n - 1);
+        float u = 1.0f - t;
+        out[i] = (Vector2){
+            u * u * u * a.x + 3.0f * u * u * t * c0.x + 3.0f * u * t * t * c1.x + t * t * t * b.x,
+            u * u * u * a.y + 3.0f * u * u * t * c0.y + 3.0f * u * t * t * c1.y + t * t * t * b.y };
+    }
+    return n;
+}
+
+/* 树状视图的连线：跨列走 S 形（控制点沿水平轴拉出），同列向右拱一个窄括号。
+ * 同列边就是「同阶段旁支」，和环状的青色虚线同一套语义，只是方向从"往圈外"换成"往列右"。 */
+static TreeLinkPath tree_plan_link_col(Vector2 a, Vector2 b, bool same_col,
+                                       const TreeBlockers *blk, int ia, int ib)
+{
+    TreeLinkPath out;
+    out.n = 0;
+    out.dashed = same_col;
+
+    float r = tree_node_r() + TREE_BLOCK_PAD;
+    TreeLinkPath best = out;
+    int best_hits = 1 << 30;
+
+    if (same_col) {
+        /* 括号越宽越容易让开同列的邻居，但也越像一根独立的柱子，从窄到宽试 */
+        static const float bulges[4] = { 0.20f, 0.36f, 0.10f, 0.52f };
+        for (int i = 0; i < 4; ++i) {
+            float mx = (a.x > b.x ? a.x : b.x) + 34.0f + bulges[i] * fabsf(b.y - a.y);
+            out.n = tree_cubic_pts(a, (Vector2){ mx, a.y }, (Vector2){ mx, b.y }, b,
+                                   out.pts, TREE_PATH_CAP);
+            if (out.n < 2) continue;
+            int hits = tree_path_hit_count(out.pts, out.n, blk, ia, ib, r);
+            if (hits == 0) return out;
+            if (hits < best_hits) { best_hits = hits; best = out; }
+        }
+    } else {
+        /* S 形：k 越大起手越平，跨多列的长边用大 k 才不穿过中间列 */
+        static const float ks[5] = { 0.45f, 0.32f, 0.58f, 0.22f, 0.70f };
+        float dx = b.x - a.x;
+        for (int i = 0; i < 5; ++i) {
+            out.n = tree_cubic_pts(a, (Vector2){ a.x + dx * ks[i], a.y },
+                                   (Vector2){ b.x - dx * ks[i], b.y }, b,
+                                   out.pts, TREE_PATH_CAP);
+            if (out.n < 2) continue;
+            int hits = tree_path_hit_count(out.pts, out.n, blk, ia, ib, r);
+            if (hits == 0) return out;
+            if (hits < best_hits) { best_hits = hits; best = out; }
+        }
+    }
+
+    if (best.n >= 2) return best;
+    if (same_col) {
+        float mx = (a.x > b.x ? a.x : b.x) + 40.0f;
+        out.n = tree_cubic_pts(a, (Vector2){ mx, a.y }, (Vector2){ mx, b.y }, b,
+                               out.pts, TREE_PATH_CAP);
+    } else {
+        float dx = b.x - a.x;
+        out.n = tree_cubic_pts(a, (Vector2){ a.x + dx * 0.45f, a.y },
+                                  (Vector2){ b.x - dx * 0.45f, b.y }, b,
+                                  out.pts, TREE_PATH_CAP);
+    }
+    return out;
+}
+
+
 static void tree_draw_path(const Vector2 *pts, int n, Color c, float w, bool dashed)
 {
     if (n < 2) return;
@@ -5794,9 +6133,16 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     ui_halo(panel, R_PANEL, COL_ACCENT, 0.10f);
     ui_panel(panel, R_PANEL, COL_PANEL, Fade(COL_ACCENT, 0.30f));
 
-    ui_text_strong("进化树 · 星图", panel.x + 24.0f, panel.y + 14.0f, F_TITLE, COL_TEXT);
-    ui_text("一圈一阶段，越外越晚 · 青色虚线弧 = 同阶段旁支 · 实线 = 跨阶段推进 · 拖拽平移 · 滚轮缩放 · 点节点看来源",
-            panel.x + 24.0f, panel.y + 44.0f, F_CAPTION, COL_DIM);
+    bool colmode = (g_ui.tree_mode == 1);
+    if (colmode) {
+        ui_text_strong("进化树 · 谱系", panel.x + 24.0f, panel.y + 14.0f, F_TITLE, COL_TEXT);
+        ui_text("一列一阶段，越右越晚 · 青色虚线 = 同阶段旁支 · 实线 = 跨阶段推进 · L 切回星图 · 滚轮放大看名字",
+                panel.x + 24.0f, panel.y + 44.0f, F_CAPTION, COL_DIM);
+    } else {
+        ui_text_strong("进化树 · 星图", panel.x + 24.0f, panel.y + 14.0f, F_TITLE, COL_TEXT);
+        ui_text("一圈一阶段，越外越晚 · 青色虚线弧 = 同阶段旁支 · 实线 = 跨阶段推进 · 拖拽平移 · 滚轮缩放 · 点节点看来源",
+                panel.x + 24.0f, panel.y + 44.0f, F_CAPTION, COL_DIM);
+    }
 
     /* 发现表只算一次，节点降噪、前沿判定、标签排序共用 */
     bool found_flag[SPECIES_COUNT];
@@ -5810,6 +6156,9 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
             if (st > found_stage_max) found_stage_max = st;
         }
     }
+
+    UiButton *mode = btn_find(S, UI_BTN_TREE_MODE, -1);
+    if (mode) ui_btn_draw(mode, colmode ? "环状" : "树状", NULL, is_hot(S, mode));
 
     UiButton *reset = btn_find(S, UI_BTN_TREE_RESET, -1);
     if (reset) ui_btn_draw(reset, "复位", NULL, is_hot(S, reset));
@@ -5840,18 +6189,38 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     int maxst = tree_max_stage();
 
     /* ---------- 同心圈（阶段刻度） ---------- */
-    for (int s = 1; s <= maxst; ++s) {
-        float rx = tree_ring_rx(s) * zoom, ry = tree_ring_ry(s) * zoom;
-        Vector2 prev = { c2.x + rx, c2.y };
-        for (int k = 1; k <= 64; ++k) {
-            float a = (float)k * (2.0f * PI / 64.0f);
-            Vector2 p = { c2.x + cosf(a) * rx, c2.y + sinf(a) * ry };
-            DrawLineEx(prev, p, 1.0f, Fade(COL_LINE_STRONG, s % 2 ? 0.06f : 0.10f));
-            prev = p;
+    if (!colmode) {
+        for (int s = 1; s <= maxst; ++s) {
+            float rx = tree_ring_rx(s) * zoom, ry = tree_ring_ry(s) * zoom;
+            Vector2 prev = { c2.x + rx, c2.y };
+            for (int k = 1; k <= 64; ++k) {
+                float a = (float)k * (2.0f * PI / 64.0f);
+                Vector2 p = { c2.x + cosf(a) * rx, c2.y + sinf(a) * ry };
+                DrawLineEx(prev, p, 1.0f, Fade(COL_LINE_STRONG, s % 2 ? 0.06f : 0.10f));
+                prev = p;
+            }
+            /* 圈号不写字：14 个"阶段 N"会在轴上叠成一串，还和标签抢位置。
+             * 只留一个刻度点，阶段数在底部详情条里跟着选中物种显示。 */
+            DrawCircleV((Vector2){ c2.x, c2.y - ry }, 1.6f, Fade(COL_ACCENT, 0.30f));
         }
-        /* 圈号不写字：14 个"阶段 N"会在轴上叠成一串，还和标签抢位置。
-         * 只留一个刻度点，阶段数在底部详情条里跟着选中物种显示。 */
-        DrawCircleV((Vector2){ c2.x, c2.y - ry }, 1.6f, Fade(COL_ACCENT, 0.30f));
+    } else {
+        /* 树状：竖线把列分开，柱头写阶段号。阶段号用屏幕字号，不随 zoom 缩放 ——
+         * 缩到全图时它是唯一还能读的刻度。 */
+        float total_w = (float)(maxst + 1) * TREE_COL_W;
+        for (int st = 0; st <= maxst; ++st) {
+            float wx = center.x - total_w * 0.5f + ((float)st + 1.0f) * TREE_COL_W;
+            Vector2 top = tree_view((Vector2){ wx, 0.0f });
+            if (top.x < sky.x - 2.0f || top.x > sky.x + sky.width + 2.0f) continue;
+            DrawLineEx((Vector2){ top.x, sky.y + 4.0f },
+                       (Vector2){ top.x, sky.y + sky.height - 4.0f }, 1.0f,
+                       Fade(COL_LINE_STRONG, 0.16f));
+
+            float cx = (top.x + tree_view((Vector2){ wx - TREE_COL_W, 0.0f }).x) * 0.5f;
+            char head[20];
+            if (zoom >= 0.50f) snprintf(head, sizeof(head), "阶段 %d", st);
+            else snprintf(head, sizeof(head), "%d", st);
+            ui_text_center(head, cx, sky.y + 4.0f, F_CAPTION, Fade(COL_ACCENT, 0.42f));
+        }
     }
     /* 旧版 12 条辐射线把星图压成一个"靶心"，和 186 个节点叠在一起更乱。
      * 环已经足够表达阶段，放射线整组删掉。 */
@@ -5953,8 +6322,10 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
                     --edge_budget;
                     /* 形状先算一次（含避让），三层描边共用同一份折线：
                      * 选中路线的光晕与主线必须完全重合，各算一遍会错位。 */
-                    TreeLinkPath lp = tree_plan_link(vp[p], vp[child], c2, rr_x, rr_y,
-                                                     same_ring, &blockers, p, child);
+                    TreeLinkPath lp = colmode
+                        ? tree_plan_link_col(vp[p], vp[child], same_ring, &blockers, p, child)
+                        : tree_plan_link(vp[p], vp[child], c2, rr_x, rr_y, same_ring,
+                                         &blockers, p, child);
 
                     /* 同阶段统一走青色虚线；跨阶段保留生态色/强调色的实线。
                      * 这样“横向分出去的一支”和“往下一阶段推进”是两个视觉语汇，
@@ -5970,12 +6341,14 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
                         /* 同阶段线比跨阶段粗一档：1.0 缩放下 1.3px 的虚线
                          * 会被周围几十条实线淹掉，加粗到 1.6 才立得住。 */
                         Color c1 = same_ring ? COL_TEAL : ecology_color(child);
+                        float wmul = colmode ? 1.35f : 1.0f;
                         tree_draw_path(lp.pts, lp.n, Fade(c1, same_ring ? 0.42f : 0.26f),
-                                       same_ring ? 1.6f : 1.1f, lp.dashed);
+                                       (same_ring ? 1.6f : 1.1f) * wmul, lp.dashed);
                     } else {
                         Color c1 = same_ring ? COL_TEAL : COL_LINE_STRONG;
+                        float wmul = colmode ? 1.35f : 1.0f;
                         tree_draw_path(lp.pts, lp.n, Fade(c1, same_ring ? 0.20f : 0.10f),
-                                       same_ring ? 1.2f : 1.0f, lp.dashed);
+                                       (same_ring ? 1.2f : 1.0f) * wmul, lp.dashed);
                     }
                 }
             }
@@ -5983,7 +6356,7 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     }
 
     /* 圆心 */
-    ui_glow(c2, 46.0f * zoom, COL_ACCENT, 0.30f);
+    if (!colmode) ui_glow(c2, 46.0f * zoom, COL_ACCENT, 0.30f);
 
     /* ---------- 节点 ---------- */
     for (int i = 0; i < SPECIES_COUNT; ++i) {
@@ -6071,7 +6444,9 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
 
                 const char *nm = ua_species_name(i);
                 float w = ui_text_w(nm, F_CAPTION);
-                float base = atan2f(p.y - c2.y, p.x - c2.x);
+                /* 环状沿半径向外放；树状一律先试右侧 —— 列是竖排的，名字在右
+                 * 才读得成"一行一个物种"，挤不下时再退回其它方向。 */
+                float base = colmode ? 0.0f : atan2f(p.y - c2.y, p.x - c2.x);
 
                 const float offs[8] = { 0.0f, 0.42f, -0.42f, 0.84f, -0.84f, 1.35f, -1.35f, PI };
                 Rectangle best = { 0, 0, 0, 0 };
@@ -6266,6 +6641,22 @@ bool screens_tree_path_touches(const Vector2 *pts, int n, Vector2 center, float 
         if (tree_seg_dist(pts[i - 1], pts[i], center) < radius) return true;
     }
     return false;
+}
+
+/* 测试用：取某物种在指定视图下的世界坐标（mode 0 环状 / 1 树状）。
+ * 临时切换 g_ui.tree_mode 再还原，不改动任何运行状态。 */
+Vector2 screens_tree_node_pos(const GameState *game, int mode, int species_id)
+{
+    (void)game;
+    int save = g_ui.tree_mode;
+    g_ui.tree_mode = mode;
+    Vector2 node[SPECIES_COUNT];
+    int parent_of[SPECIES_COUNT];
+    tree_layout(node, parent_of, NULL);
+    Vector2 p = (species_id >= 0 && species_id < SPECIES_COUNT)
+              ? node[species_id] : (Vector2){ 0.0f, 0.0f };
+    g_ui.tree_mode = save;
+    return p;
 }
 
 /* ---------------- 突变图谱 ---------------- */

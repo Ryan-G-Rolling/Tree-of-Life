@@ -804,6 +804,54 @@ static void test_requested_changes(void)
     puts("Requested changes: three info tabs, 198 exact terminal achievements, era retention and all achievement pages passed");
 }
 
+/* 树状视图：一列一阶段。锁三条契约 ——
+ *   ① 同阶段的物种必须在同一列（x 完全相等），否则"一列一阶段"就不成立；
+ *   ② x 随阶段单调递增，方向不能反；
+ *   ③ 同列节点纵向至少要分开一行，不能叠在同一格。 */
+static void test_tree_column_layout(const GameState *game)
+{
+    int ids[3] = { -1, -1, -1 };
+    int n = 0, stage = -1;
+    for (int i = 1; i < SPECIES_COUNT && n < 3; ++i) {
+        int st = ua_species_stage(i);
+        if (stage < 0) stage = st;
+        if (st != stage) continue;
+        ids[n++] = i;
+    }
+    assert(n >= 2);
+
+    Vector2 p0 = screens_tree_node_pos(game, 1, ids[0]);
+    Vector2 p1 = screens_tree_node_pos(game, 1, ids[1]);
+    assert(fabsf(p0.x - p1.x) < 0.01f);          /* ① 同列 */
+    assert(fabsf(p0.y - p1.y) > 1.0f);           /* ③ 不同行 */
+
+    Vector2 root = screens_tree_node_pos(game, 1, 0);
+    assert(p0.x > root.x + 100.0f);              /* ② 越右越晚 */
+
+    /* 环状视图下同一阶段的节点铺在椭圆上，x 不该相同 —— 两种布局确实不同 */
+    Vector2 r0 = screens_tree_node_pos(game, 0, ids[0]);
+    Vector2 r1 = screens_tree_node_pos(game, 0, ids[1]);
+    assert(fabsf(r0.x - r1.x) > 1.0f || fabsf(r0.y - r1.y) > 1.0f);
+
+    /* 切换按钮只改视图，不碰 GameState */
+    GameState snap = *game;
+    memset(&g_ui, 0, sizeof g_ui);
+    g_ui.overlay = UI_OVL_TREE;
+    navigate(UI_BTN_TREE_MODE, 0, 0, game);
+    assert(g_ui.tree_mode == 1);
+    assert(game->run.era == snap.run.era);
+    assert(game->run.active_species_count == snap.run.active_species_count);
+    assert(game->run.current_environment_id == snap.run.current_environment_id);
+
+    /* 再切一次回到环状，镜头也应回到 1.0 / 居中 */
+    navigate(UI_BTN_TREE_MODE, 0, 0, game);
+    assert(g_ui.tree_mode == 0);
+    assert(fabsf(g_ui.tree_zoom - 1.0f) < 0.01f);
+    assert(fabsf(g_ui.tree_pan_x) < 0.01f && fabsf(g_ui.tree_pan_y) < 0.01f);
+
+    puts("Tree column layout: one column per stage, monotonic x, mode toggle is read-only");
+}
+
 int main(void)
 {
     GameState game;
@@ -822,6 +870,7 @@ int main(void)
     test_line_start_forbidden();
     test_achievement_table();
     test_requested_changes();
+    test_tree_column_layout(&game);
     memset(&g_ui, 0, sizeof g_ui);
     g_ui.overlay = UI_OVL_TREE;
     screens_build(&g_ui.layout, &game, &g_ui);
