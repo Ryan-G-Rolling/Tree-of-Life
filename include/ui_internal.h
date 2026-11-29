@@ -42,7 +42,8 @@ typedef enum {
     UI_OVL_CODEX,
     UI_OVL_TREE,
     UI_OVL_MUT_LIST,    /* 突变图谱：本轮已获得的全部突变 + 已触发共振 */
-    UI_OVL_CODEX_DETAIL
+    UI_OVL_CODEX_DETAIL,
+    UI_OVL_ACHIEVEMENT  /* 成就板块：与星图/突变图谱并列的独立入口 */
 } UiOverlay;
 
 /* ---------------- 按钮 ----------------
@@ -67,6 +68,7 @@ typedef enum {
     UI_BTN_OPEN_CODEX,          /* 仅打开弹层 */
     UI_BTN_OPEN_TREE,           /* 仅打开弹层 */
     UI_BTN_OPEN_MUT_LIST,       /* 仅打开“突变图谱”弹层 */
+    UI_BTN_OPEN_ACHIEVEMENT,    /* 仅打开“成就”板块 */
     UI_BTN_TREE_NODE,           /* 进化树节点：target_id = 物种，选中后高亮它的整条路线 */
     UI_BTN_TREE_SKY,            /* 星图空白区：按住拖动平移（不关闭弹层） */
     UI_BTN_TREE_RESET,          /* 星图：复位缩放与平移 */
@@ -102,17 +104,19 @@ typedef struct {
 #define UI_SPECIATION_PAGE_SIZE 4
 #define UI_CODEX_PAGE_SIZE 12
 
-/* 图鉴四个页签。前两个与 CodexKind 同值（0/1）—— 列表、翻页、详情都直接把
- * tab 当 kind 传下去；后两个是纯统计页，不参与条目列表。 */
-#define UI_CODEX_TAB_COUNT      4
+/* 图鉴三个页签。前两个与 CodexKind 同值（0/1）—— 列表、翻页、详情都直接把
+ * tab 当 kind 传下去；第三个是纯统计页，不参与条目列表。
+ * 成就曾经也塞在这里当第 4 个页签，但它有 12 条、每条要一条进度，图鉴的
+ * 269 宽卡放不下，且图鉴的职责是"看物种"，不是"看进度"。现已独立成板块。 */
+#define UI_CODEX_TAB_COUNT      3
 #define UI_CODEX_TAB_SPECIES    0
 #define UI_CODEX_TAB_MUTATION   1
 #define UI_CODEX_TAB_RECORD     2
-#define UI_CODEX_TAB_ACHIEVEMENT 3
-/* 成就页 4 列 × 3 行 = 12 格；data/achievements.h 的条目数正好填满一屏，
- * 再多就要加翻页，所以这里留一个断言式的余量上限。 */
-#define UI_ACH_GRID_COLS 4
-#define UI_ACH_GRID_ROWS 3
+
+/* 成就板块的网格：左栏总览 240 宽，右侧 3 列 × 4 行放满 12 条。
+ * 3 列比图鉴的 4 列更宽（258 vs 269），描述可以整句放下。 */
+#define UI_ACH_GRID_COLS 3
+#define UI_ACH_GRID_ROWS 4
 
 typedef struct {
     UiButton items[MAX_UI_BUTTONS];
@@ -379,6 +383,14 @@ MutListScroll screens_mut_list_scroll_target(const GameState *game, Vector2 mous
  * 单独暴露给布局测试用 —— 测试环境没有字形，量不出像素宽度，
  * 但"哪些标点不许顶行首"这条契约是纯逻辑，可以直接锁住。 */
 bool screens_line_start_forbidden(const char *utf8_char);
+
+/* 星图连线的形状规划（含节点避让）。绘制与测试共用同一份实现：
+ * 测试在两点之间摆一个障碍节点，断言出来的折线不经过它。
+ * same_ring=true 走同阶段弧（虚线），false 走跨阶段弦（实线）。 */
+int  screens_tree_link_path(Vector2 a, Vector2 b, Vector2 g, float rx, float ry,
+                            bool same_ring, const Vector2 *block, int block_n,
+                            Vector2 out[], int cap);
+bool screens_tree_path_touches(const Vector2 *pts, int n, Vector2 center, float radius);
 
 /* 调试/截图用：强制切到某个页面或弹层（只在 --shot 模式下由 main.c 调用） */
 void ui_debug_force(UiScreen screen, UiOverlay overlay);

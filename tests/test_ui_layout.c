@@ -386,6 +386,73 @@ static void test_tree_same_phase_edges(void)
     printf("Tree same-phase branches: %d pairs kept drawable\n", pairs);
 }
 
+/* 星图连线：同阶段走弧（青色虚线）、跨阶段走弦（实线），两种形状都要绕开
+ * 中间的物种。几何是纯逻辑，测试里直接摆一个障碍节点，断言生成的折线不压上去 ——
+ * 比截图量像素稳，也不受动画相位和缩放影响。 */
+static void test_tree_link_avoid(void)
+{
+    Vector2 pts[64];
+    Vector2 a = { 100.0f, 100.0f };
+    Vector2 b = { 300.0f, 100.0f };
+    Vector2 g = { 200.0f, 300.0f };   /* 圆心在下方，弦向下收 */
+
+    /* --- 跨阶段弦：默认 bend 0.14，曲线中点落在 (200, 114) --- */
+    int n = screens_tree_link_path(a, b, g, 0.0f, 0.0f, false, NULL, 0, pts, 64);
+    assert(n >= 3 && n <= 64);
+    assert(screens_tree_path_touches(pts, n, (Vector2){ 200.0f, 114.0f }, 3.0f));
+
+    /* 两端必须接在原节点上，否则线头会悬空 */
+    assert(fabsf(pts[0].x - a.x) < 0.01f && fabsf(pts[0].y - a.y) < 0.01f);
+    assert(fabsf(pts[n - 1].x - b.x) < 0.01f && fabsf(pts[n - 1].y - b.y) < 0.01f);
+
+    /* 中点摆一个物种：线要绕开它，且仍从 a 连到 b */
+    Vector2 block = { 200.0f, 114.0f };
+    n = screens_tree_link_path(a, b, g, 0.0f, 0.0f, false, &block, 1, pts, 64);
+    assert(n >= 3);
+    assert(!screens_tree_path_touches(pts, n, block, 8.0f));
+    assert(fabsf(pts[0].x - a.x) < 0.01f && fabsf(pts[n - 1].x - b.x) < 0.01f);
+
+    /* --- 同阶段：在两点之间朝圈外拱起 --- */
+    Vector2 c = { 0.0f, 0.0f };
+    Vector2 p0 = { 0.0f, -120.0f };            /* 角度 -90° */
+    Vector2 p1 = { 173.205f, -60.0f };         /* 角度 -30° */
+    Vector2 chord_mid = { 86.603f, -90.0f };   /* 两点画直线时的中点 */
+
+    n = screens_tree_link_path(p0, p1, c, 200.0f, 120.0f, true, NULL, 0, pts, 64);
+    assert(n >= 8);
+    /* 拱的方向朝圈外：曲线中点比弦中点离圆心更远（跨阶段的弦是往圆心收的） */
+    Vector2 mid_curve = pts[n / 2];
+    float r_chord = sqrtf(chord_mid.x * chord_mid.x + chord_mid.y * chord_mid.y);
+    float r_curve = sqrtf(mid_curve.x * mid_curve.x + mid_curve.y * mid_curve.y);
+    assert(r_curve > r_chord + 6.0f);
+    assert(!screens_tree_path_touches(pts, n, chord_mid, 2.0f));
+
+    /* 正对圆心的两个同阶段节点（角差 180°）：沿圈弧会横穿到 x ≈ ±200，
+     * 外拱只在两点之间鼓起来。这条断言锁的就是"不绕远路"这个修复。 */
+    Vector2 q0 = { 0.0f, -120.0f };
+    Vector2 q1 = { 0.0f, 120.0f };
+    n = screens_tree_link_path(q0, q1, c, 200.0f, 120.0f, true, NULL, 0, pts, 64);
+    assert(n >= 8);
+    for (int i = 0; i < n; ++i) {
+        assert(pts[i].x > -80.0f && pts[i].x < 80.0f);
+        assert(pts[i].y > -130.0f && pts[i].y < 130.0f);
+    }
+
+    /* 拱顶摆一个物种：换一档更大的拱高跨过去，不压在同圈的邻居身上 */
+    Vector2 arc_mid = { 93.65f, -97.33f };     /* 默认拱高的曲线中点 */
+    n = screens_tree_link_path(p0, p1, c, 200.0f, 120.0f, true, &arc_mid, 1, pts, 64);
+    assert(n >= 8);
+    assert(!screens_tree_path_touches(pts, n, arc_mid, 8.0f));
+
+    /* --- 退化：半径被钳成 0 时退回弦，不能返回 0 让线整段消失 --- */
+    n = screens_tree_link_path(p0, p1, c, 0.0f, 0.0f, true, NULL, 0, pts, 64);
+    assert(n >= 2);
+    /* 自检：把点放在端点上时 touches 必须为真，否则上面那些断言等于没测 */
+    assert(screens_tree_path_touches(pts, n, p0, 1.0f));
+
+    puts("Tree links: arc vs chord shape and node avoidance passed");
+}
+
 /* 危机存活线：规则层按纪元给 0.78 / 0.74 / 0.80，但判定用的是“事件期间最低人口”，
  * 以前界面一个字都没写。这里锁住三件事：
  *   1. 适配层读到的比例与门槛，就是 environment_calculate_step 判定的那一份；
@@ -654,26 +721,36 @@ static void test_achievement_table(void)
     }
     assert(ua_achievement_unlocked(&game, ACHIEVEMENT_PLATINUM_INDEX));
 
-    /* 图鉴第 4 个页签：能切过去，且不产生任何条目按钮（成就页不是列表页） */
+    /* 成就是独立板块：顶栏第四个入口把它打开，弹层里只留一枚关闭按钮。
+     * 主界面按钮仍在同一张表里（被 backdrop 挡着点不到），所以这里不数它们，
+     * 只校验"打开 + 建表"整个过程没有动到 GameState —— 成就只读不写。 */
+    GameState snapshot = game;
     memset(&g_ui, 0, sizeof g_ui);
-    g_ui.overlay = UI_OVL_CODEX;
-    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_ACHIEVEMENT, &game);
-    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+    navigate(UI_BTN_OPEN_ACHIEVEMENT, 0, 0, &game);
+    assert(g_ui.overlay == UI_OVL_ACHIEVEMENT);
     screens_build(&g_ui.layout, &game, &g_ui);
-    int tabs = 0, entries = 0;
+    assert(g_ui.layout.count > 0);
+    int close_n = 0;
     for (int i = 0; i < g_ui.layout.count; ++i) {
         const UiButton *b = &g_ui.layout.items[i];
-        tabs += b->id == UI_BTN_CODEX_TAB;
-        entries += b->id == UI_BTN_CODEX_ENTRY;
+        close_n += b->id == UI_BTN_CLOSE_OVERLAY && b->enabled;
     }
-    assert(tabs == UI_CODEX_TAB_COUNT);
-    assert(entries == 0);
+    assert(close_n == 1);
+    assert(game.run.era == snapshot.run.era);
+    assert(game.run.active_species_count == snapshot.run.active_species_count);
+    assert(game.run.mutation_offer.active == snapshot.run.mutation_offer.active);
+    assert(game.save_version == snapshot.save_version);
 
-    /* 越界页签不能被点进去 */
+    /* 图鉴回到三页签；越界页签点不进去 */
+    memset(&g_ui, 0, sizeof g_ui);
+    g_ui.overlay = UI_OVL_CODEX;
+    assert(UI_CODEX_TAB_COUNT == 3);
+    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_RECORD, &game);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_RECORD);
     navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_COUNT, &game);
-    assert(g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT);
+    assert(g_ui.codex_tab == UI_CODEX_TAB_RECORD);
 
-    puts("Achievements: table integrity, per-entry rules, platinum and 4th codex tab passed");
+    puts("Achievements: table integrity, per-entry rules, platinum and standalone board passed");
 }
 
 static void test_requested_changes(void)
@@ -707,12 +784,12 @@ static void test_requested_changes(void)
         terminal += matches;
     }
     assert(terminal == 198);
-    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_ACHIEVEMENT, &game);
+    navigate(UI_BTN_OPEN_ACHIEVEMENT, 0, 0, &game);
     int pages = (ua_achievement_count() + UI_CODEX_PAGE_SIZE - 1) / UI_CODEX_PAGE_SIZE;
     for (int page = 0; page < pages; ++page) {
         navigate(UI_BTN_CODEX_PAGE, 0, page, &game);
         assert(g_ui.codex_page == page);
-        g_ui.overlay = UI_OVL_CODEX;
+        g_ui.overlay = UI_OVL_ACHIEVEMENT;
         screens_build(&g_ui.layout, &game, &g_ui);
         int previous = 0, next = 0;
         for (int i = 0; i < g_ui.layout.count; ++i) {
@@ -738,6 +815,7 @@ int main(void)
     test_mutation_atp_ticket();
     test_era_stage_cap();
     test_tree_same_phase_edges();
+    test_tree_link_avoid();
     test_crisis_pass_line();
     test_ep_rule_text();
     test_next_event_preview();

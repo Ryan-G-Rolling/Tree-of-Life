@@ -36,7 +36,7 @@ int mock_selftest(void);
 #endif
 
 #include "ui_internal.h"
-#include "ui_adapter.h"
+#include "ui_adapter.h"  /* 截图演示：遍历规则表里的同阶段父子对 */
 #include "codex.h"      /* 截图演示：按中文名定位图鉴条目 */
 
 #define SAVE_PATH "saves/treeoflife-v8.sav"
@@ -571,17 +571,17 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_set_codex_tab(2);
     ui_debug_capture(&game, "shot_04c_codex_record.png");
 
-    /* 图鉴第四页：成就。fill_demo_late 已经点亮了一部分图鉴与危机，
-     * 这张用来核对 12 张卡的进度条长度、「已解锁/未解锁」配色，
-     * 以及页脚那句说明有没有和最后一行的卡贴在一起。 */
-    ui_debug_set_codex_tab(UI_CODEX_TAB_ACHIEVEMENT);
-    ui_debug_capture(&game, "shot_04f_codex_ach.png");
+    /* 成就板块：独立入口（顶栏第四个按钮 / A 键），不再是图鉴的一页。
+     * 左栏总览 + 右侧 3 列 × 4 行，这张用来核对进度条长度、左栏大数字，
+     * 以及页脚说明与最后一行卡片之间的距离。 */
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_ACHIEVEMENT);
+    ui_debug_capture(&game, "shot_04f_achievement.png");
     g_ui.codex_page = 1;
     ui_debug_capture(&game, "shot_04g_branch_ach.png");
-    g_ui.codex_page = (ua_achievement_count() - 1) / UI_CODEX_PAGE_SIZE;
+    g_ui.codex_page = (ua_achievement_count()-1)/UI_CODEX_PAGE_SIZE;
     ui_debug_capture(&game, "shot_04h_ach_last.png");
     g_ui.codex_page = 0;
-    ui_debug_set_codex_tab(0);
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_CODEX);
 
     /* 图鉴详情：物种大图里的生境背景（石松林 → 湿地与森林）。
      * 大图与展台共用 habitat_draw，一张图就能核对两处是否一致。 */
@@ -622,7 +622,7 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_capture(&game, "shot_05_tree.png");
 
     /* 同阶段旁支：选中「几丁质礁」，它的整条来路高亮。
-     * 最近一跳是「简单多细胞群落」（同为阶段 3），连线必须贴着圈走成弧线，
+     * 最近一跳是「简单多细胞群落」（同为阶段 3），连线走的是青色虚线短拱，
      * 而不是从星图中心穿过去的弦 —— 以前这一步整类被过滤掉了。
      * 目标物种要先点亮，否则节点不画，弧线末端看着像悬空。 */
     game.run.discovered_species[SPECIES_CHITIN_REEF] = true;
@@ -632,6 +632,28 @@ static void capture_screen(const GameState *base, const char *first_file)
     ui_debug_capture(&game, "shot_05f_tree_same_phase.png");
     g_ui.tree_sel = -1;
     g_ui.tree_zoom = 1.0f;
+
+    /* 同阶段旁支全览：把规则表里 35 对同阶段父子全部点亮。此时青色虚线
+     * 是画面里唯一的横向连线，用来核对三件事 —— 颜色/线型是否一眼可分、
+     * 弧线有没有压到同圈的邻居节点、跨阶段实线会不会从别的物种身上穿过。 */
+    for (int child = 1; child < SPECIES_COUNT; ++child) {
+        int ps[4];
+        int pn = ua_species_parents(child, ps, 4);
+        for (int k = 0; k < pn; ++k) {
+            int par = ps[k];
+            if (par < 0 || par >= SPECIES_COUNT) continue;
+            if (ua_species_stage(par) != ua_species_stage(child)) continue;
+            game.run.discovered_species[child] = true;
+            game.legacy.codex_species[child] = true;
+            game.run.discovered_species[par] = true;
+            game.legacy.codex_species[par] = true;
+        }
+    }
+    g_ui.tree_sel = SPECIES_CHITIN_REEF;
+    ui_debug_capture(&game, "shot_05g_tree_same_phase_all.png");
+    g_ui.tree_sel = -1;
+    g_ui.tree_pan_x = 0.0f;
+    g_ui.tree_pan_y = 0.0f;
 
     /* 星图缩放：滚轮放大约 1.9 倍并向右下平移，验证节点/连线/标签跟着视图走 */
     g_ui.tree_zoom = 1.9f;
@@ -758,5 +780,5 @@ static void capture_screen(const GameState *base, const char *first_file)
     /* 生境样张：8 种大环境并排，核对"每个阶段站在什么地上" */
     ui_debug_capture_habitats("shot_11_habitats.png");
 
-    TraceLog(LOG_INFO, "shot capture done: 36 frames");
+    TraceLog(LOG_INFO, "shot capture done: 37 frames");
 }
