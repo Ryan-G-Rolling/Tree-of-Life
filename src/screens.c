@@ -5512,7 +5512,10 @@ static void tree_layout(Vector2 node[SPECIES_COUNT], int parent_of[SPECIES_COUNT
         }
     }
 
-    node[0] = c;   /* 中心留给原始细胞自己 */
+    /* 原始细胞留在圆心当锚点：整张星图「从一点向外一圈圈长开」的隐喻靠它。
+     * 阶段 0 其实有 12 个物种（见 tree_ring_ry 的注释），其余 11 个前生命实体
+     * 围在它外面一圈 —— 这层关系不画连线，理由见 draw_tree_overlay 里的说明。 */
+    node[0] = c;
 }
 
 static float tree_node_r(void) { return 8.0f; }
@@ -5524,57 +5527,232 @@ static void draw_nebula(Vector2 c, float rad, Color col, float a){
     }
 }
 
-/* 亲缘线：控制点向圆心收 14%（“被引力拉弯”），起点/终点都落在节点边缘 */
-static void tree_edge(Vector2 a, Vector2 b, Vector2 g, Color c, float w)
+/* ---------------- 连线形状与避让 ----------------
+ *
+ * 两种亲缘线的视觉语言是分开的：
+ *   跨阶段 —— 向圆心收拢的实线（“被引力拉弯”的弦），颜色取子代生态色；
+ *   同阶段 —— 贴着圈走的**青色虚线**弧。同圈的一支不是“往下推进”，而
+ *             是同一时代里横向分出去的一支，用另一种颜色和断线表达最省解释。
+ *
+ * 避让：星图上每个可见节点都是一个圆形障碍。默认形状（弦收 14%、弧贴着圈走）
+ * 经常从别的物种身上压过去，读起来像那个物种是这条线的中继。这里给两种线各
+ * 准备一组候选形状，取第一条不压到节点的：
+ *   跨阶段 —— bend 是控制点向圆心收的比例，从 0.14 起按偏离量递增尝试；
+ *   同阶段 —— boom 是弧中点沿半径外鼓的像素数，0 表示贴圈走。
+ * 候选全部会压节点时退回默认形状：宁可压一个，也不要画出一条歪到读不懂的线。 */
+
+#define TREE_PATH_CAP 128     /* 一条线的折线采样上限 */
+#define TREE_BLOCK_PAD 4.0f   /* 线中心到节点圆心的最小间距 = 节点半径 + 这个值 */
+
+typedef struct {
+    int           n;
+    int           id[SPECIES_COUNT];
+    unsigned char big[SPECIES_COUNT];   /* 1 = 已点亮（画成大节点），0 = 前沿小点 */
+    Vector2       p[SPECIES_COUNT];
+} TreeBlockers;
+
+typedef struct {
+    Vector2 pts[TREE_PATH_CAP];
+    int     n;
+    bool    dashed;
+} TreeLinkPath;
+
+/* 点到线段的距离：避让判定的最小单元 */
+static float tree_seg_dist(Vector2 a, Vector2 b, Vector2 p)
+{
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len2 = dx * dx + dy * dy;
+    float t = 0.0f;
+    if (len2 > 1e-4f) {
+        t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+    }
+    float qx = a.x + dx * t - p.x, qy = a.y + dy * t - p.y;
+    return sqrtf(qx * qx + qy * qy);
+}
+
+/* 这条折线压到了几个节点。skip0/skip1 是边自己的两个端点：
+ * 线本来就从它们身上出发，不算碰撞。
+ *
+ * 返回个数而不是真假：候选形状全都会碰到东西时，要挑“碰得最少”的那条，
+ * 而不是退回默认形状——后者常常正是压着节点的那条。 */
+static int tree_path_hit_count(const Vector2 *pts, int n, const TreeBlockers *b,
+                               int skip0, int skip1, float r)
+{
+    if (!b || b->n <= 0 || n < 2) return 0;
+
+    /* 整条折线的包围盒先算一次，绝大多数障碍节点一步就排除掉 */
+    float minx = pts[0].x, maxx = pts[0].x, miny = pts[0].y, maxy = pts[0].y;
+    for (int i = 1; i < n; ++i) {
+        if (pts[i].x < minx) minx = pts[i].x;
+        if (pts[i].x > maxx) maxx = pts[i].x;
+        if (pts[i].y < miny) miny = pts[i].y;
+        if (pts[i].y > maxy) maxy = pts[i].y;
+    }
+    minx -= r; maxx += r; miny -= r; maxy += r;
+
+    /* 已点亮的节点是画面主体，权重高；前沿只是一个 4px 的暗点，
+     * 为了它绕一个大弯反而更难看，所以按 1/3 计。 */
+    int hits = 0;
+    for (int k = 0; k < b->n; ++k) {
+        if (b->id[k] == skip0 || b->id[k] == skip1) continue;
+        Vector2 p = b->p[k];
+        if (p.x < minx || p.x > maxx || p.y < miny || p.y > maxy) continue;
+        float lim = b->big[k] ? r : 6.5f;
+        for (int i = 1; i < n; ++i) {
+            if (tree_seg_dist(pts[i - 1], pts[i], p) < lim) {
+                hits += b->big[k] ? 3 : 1;
+                break;
+            }
+        }
+    }
+    return hits;
+}
+
+/* 弦：二次贝塞尔采样。bend 为控制点向圆心收的比例。 */
+static int tree_edge_pts(Vector2 a, Vector2 b, Vector2 g, float bend, Vector2 *out, int cap)
 {
     Vector2 m = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f };
-    m.x += (g.x - m.x) * 0.14f;
-    m.y += (g.y - m.y) * 0.14f;
+    m.x += (g.x - m.x) * bend;
+    m.y += (g.y - m.y) * bend;
 
-    Vector2 prev = a;
-    for (int i = 1; i <= 12; ++i) {
-        float t = (float)i / 12.0f;
+    int n = 13;
+    if (n > cap) n = cap;
+    for (int i = 0; i < n; ++i) {
+        float t = (float)i / (float)(n - 1);
         float u = 1.0f - t;
-        Vector2 p = { u * u * a.x + 2.0f * u * t * m.x + t * t * b.x,
-                      u * u * a.y + 2.0f * u * t * m.y + t * t * b.y };
-        DrawLineEx(prev, p, w, c);
-        prev = p;
+        out[i] = (Vector2){ u * u * a.x + 2.0f * u * t * m.x + t * t * b.x,
+                            u * u * a.y + 2.0f * u * t * m.y + t * t * b.y };
     }
+    return n;
 }
 
-/* 同阶段亲缘线：两端落在同一圈上，直线弦会从星图中心横穿过去
- *（264 个物种里有 35 对是这种“同一时代里分出去的一支”，
- * 例如 藻类真核生物 → 光合菌席、简单多细胞群落 → 几丁质礁）。
- * 这里沿这一圈的椭圆弧走：弧线贴着圈，不会糊住别的节点，
- * 形状本身也说明了“这不是往下一阶段的推进，而是横向的一支”。 */
-static void tree_arc(Vector2 a, Vector2 b, Vector2 g, float rx, float ry, Color c, float w)
+/* 同阶段弧：以弦为基线、朝「圈外」拱起的二次贝塞尔。
+ *
+ * 为什么不是沿圈的真弧：tree_layout 每一圈按该阶段的物种数均分 2π，小阶段
+ * 只有三五个物种，同阶段的父子对在圈上可能相隔 120° 以上（例如 stage 3 的
+ * 简单多细胞群落 ↔ 几丁质礁）。沿圈走就会绕过大半圈，横穿整个星图 —— 第一版
+ * 的截图里那条从原始细胞旁边横穿到画面外的青色虚线就是这么来的。
+ * 改成「只在两点之间外拱一段」之后，角差再大也只是把这两点括起来，读者看到的
+ * 始终是「同一圈上的横向一支」。
+ *
+ * 拱起方向取圆心 → 中点的外法线：跨阶段线是往圆心**内**收的，同阶段往**外**
+ * 拱，两种形状方向相反，不用读图例也能分开。外拱同时天然绕开同圈的邻居节点。 */
+static int tree_bulge_pts(Vector2 a, Vector2 b, Vector2 g, float bulge,
+                          Vector2 *out, int cap)
 {
-    if (rx <= 0.0f || ry <= 0.0f) { tree_edge(a, b, g, c, w); return; }
-    float a0 = atan2f((a.y - g.y) / ry, (a.x - g.x) / rx);
-    float a1 = atan2f((b.y - g.y) / ry, (b.x - g.x) / rx);
-    float d = a1 - a0;
-    while (d > PI) d -= 2.0f * PI;
-    while (d < -PI) d += 2.0f * PI;
-    Vector2 prev = a;
-    /* 段数随弧长走：短弧 8 段就够，跨半圈的弧要更密才不显折角。
-     * 上限 40 段，避免两条隔了半圈的节点之间画出几百条小线段。 */
-    float span = fabsf(d);
-    int steps = (int)(span / (PI / 20.0f)) + 8;
-    if (steps > 40) steps = 40;
-    for (int i = 1; i <= steps; ++i) {
-        float ang = a0 + d * ((float)i / (float)steps);
-        Vector2 p = { g.x + cosf(ang) * rx, g.y + sinf(ang) * ry };
-        DrawLineEx(prev, p, w, c);
-        prev = p;
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = sqrtf(dx * dx + dy * dy);
+
+    Vector2 m = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f };
+    Vector2 n = { m.x - g.x, m.y - g.y };
+    float nl = sqrtf(n.x * n.x + n.y * n.y);
+    if (nl < 1e-3f) {
+        /* 中点正好压在圆心上（对穿的一对）：改用弦的法线，随便挑一侧 */
+        n.x = -dy;
+        n.y = dx;
+        nl = len > 1e-3f ? len : 1.0f;
     }
+    /* 拱高 ≈ 真实圆弧的曲率（h ≈ len²/8R）：bulge 0.10 时对半径 56 的内圈
+     * 和半径 246 的外圈都恰好贴合。基础量只留 2px —— 第一版用了 7px，
+     * 在半径 56 的小圈上把每条边都顶成花瓣，原始细胞周围看着像放射线。 */
+    float off = bulge * len + 2.0f;
+    m.x += n.x / nl * off;
+    m.y += n.y / nl * off;
+
+    int steps = (int)(len / 8.0f) + 10;
+    if (steps > cap - 1) steps = cap - 1;
+    if (steps < 10) steps = 10;
+
+    for (int i = 0; i <= steps; ++i) {
+        float t = (float)i / (float)steps;
+        float u = 1.0f - t;
+        out[i] = (Vector2){ u * u * a.x + 2.0f * u * t * m.x + t * t * b.x,
+                            u * u * a.y + 2.0f * u * t * m.y + t * t * b.y };
+    }
+    return steps + 1;
 }
 
-/* 两种亲缘线共用入口：同圈走弧，跨圈走“被引力拉弯”的弦 */
-static void tree_link(Vector2 a, Vector2 b, Vector2 g, float rx, float ry, bool same_ring,
-                      Color c, float w)
+/* 选一条不压节点的形状。
+ *
+ * 同阶段用「拱高」从小到大的候选：能少拱就少拱，撞上邻居才加码；
+ * 跨阶段用「向圆心收拢」的候选，围绕原来的 0.14 两侧展开，优先保持原观感。
+ * rx/ry 是这条边所在圈的椭圆半径，留给将来做「真弧」时用：现在同阶段改成了
+ * 两点之间的外拱贝塞尔，不再依赖圈半径，但接口保持不变（测试也从这里走）。 */
+static TreeLinkPath tree_plan_link(Vector2 a, Vector2 b, Vector2 g, float rx, float ry,
+                                   bool same_ring, const TreeBlockers *blk, int ia, int ib)
 {
-    if (same_ring) tree_arc(a, b, g, rx, ry, c, w);
-    else tree_edge(a, b, g, c, w);
+    (void)rx;
+    (void)ry;
+
+    TreeLinkPath out;
+    out.n = 0;
+    out.dashed = same_ring;
+
+    float r = tree_node_r() + TREE_BLOCK_PAD;
+
+    /* 候选按“偏离默认形状”的量级排序：先试最接近原观感的，够干净就收工。
+     * 全都不干净时取碰撞最少的那个 —— 星图中心附近一层层都是节点，
+     * 有些长边确实找不到完全空的路，能少压一个是一个。 */
+    TreeLinkPath best = out;
+    int best_hits = 1 << 30;
+
+    const int n_cand = same_ring ? 6 : 10;
+    static const float bulges[6] = { 0.10f, 0.18f, 0.05f, 0.26f, 0.02f, 0.34f };
+    static const float bends[10] = { 0.14f, 0.21f, 0.07f, 0.28f, 0.02f,
+                                     0.34f, 0.42f, -0.08f, -0.20f, 0.50f };
+
+    for (int i = 0; i < n_cand; ++i) {
+        out.n = same_ring ? tree_bulge_pts(a, b, g, bulges[i], out.pts, TREE_PATH_CAP)
+                          : tree_edge_pts(a, b, g, bends[i], out.pts, TREE_PATH_CAP);
+        if (out.n < 2) continue;
+        int hits = tree_path_hit_count(out.pts, out.n, blk, ia, ib, r);
+        if (hits == 0) return out;
+        if (hits < best_hits) { best_hits = hits; best = out; }
+    }
+
+    if (best.n >= 2) return best;
+    out.n = same_ring ? tree_bulge_pts(a, b, g, 0.10f, out.pts, TREE_PATH_CAP)
+                      : tree_edge_pts(a, b, g, 0.14f, out.pts, TREE_PATH_CAP);
+    return out;
+}
+
+/* 按折线画。dashed 时走 dash/gap 周期——同阶段线靠这个和实线一眼分开。 */
+static void tree_draw_path(const Vector2 *pts, int n, Color c, float w, bool dashed)
+{
+    if (n < 2) return;
+
+    if (!dashed) {
+        for (int i = 1; i < n; ++i) DrawLineEx(pts[i - 1], pts[i], w, c);
+        return;
+    }
+
+    const float dash = 7.0f, gap = 5.0f;
+    float acc = 0.0f;
+    bool on = true;
+    for (int i = 1; i < n; ++i) {
+        Vector2 a = pts[i - 1], b = pts[i];
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float len = sqrtf(dx * dx + dy * dy);
+        if (len < 0.01f) continue;
+        float t = 0.0f;
+        while (t < len - 0.01f) {
+            float period = on ? dash : gap;
+            float left = period - acc;
+            float run = (len - t) < left ? (len - t) : left;
+            if (on && run > 0.05f) {
+                Vector2 p0 = { a.x + (b.x - a.x) * (t / len),
+                               a.y + (b.y - a.y) * (t / len) };
+                Vector2 p1 = { a.x + (b.x - a.x) * ((t + run) / len),
+                               a.y + (b.y - a.y) * ((t + run) / len) };
+                DrawLineEx(p0, p1, w, c);
+            }
+            t += run;
+            acc += run;
+            if (acc >= period - 1e-3f) { acc = 0.0f; on = !on; }
+        }
+    }
 }
 
 /* v14 W12：264 节点下只画“已发现 + 与已发现相邻”的两圈。
@@ -5608,7 +5786,7 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     ui_panel(panel, R_PANEL, COL_PANEL, Fade(COL_ACCENT, 0.30f));
 
     ui_text_strong("进化树 · 星图", panel.x + 24.0f, panel.y + 14.0f, F_TITLE, COL_TEXT);
-    ui_text("一圈一个阶段，越外越晚 · 同圈弧线 = 同阶段旁支 · 拖拽平移 · 滚轮缩放 · 点节点看它从哪来",
+    ui_text("一圈一阶段，越外越晚 · 青色虚线弧 = 同阶段旁支 · 实线 = 跨阶段推进 · 拖拽平移 · 滚轮缩放 · 点节点看来源",
             panel.x + 24.0f, panel.y + 44.0f, F_CAPTION, COL_DIM);
 
     /* 发现表只算一次，节点降噪、前沿判定、标签排序共用 */
@@ -5701,6 +5879,23 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
      * 曲线可以到边界为止，但不会画到标题文字上。scissor 用渲染目标像素，
      * 逻辑坐标要乘超采样倍数。 */
     int sss = ui_canvas_ss();
+
+    /* 障碍表：画得出来的节点才需要避让（未探索的深层暗点本来就不画）。
+     * 与节点循环同一条可见性判据，否则会出现“线绕开了一个根本看不见的点”。 */
+    TreeBlockers blockers;
+    blockers.n = 0;
+    {
+        Rectangle cull = { sky.x - 80.0f, sky.y - 80.0f, sky.width + 160.0f, sky.height + 160.0f };
+        for (int i = 0; i < SPECIES_COUNT; ++i) {
+            if (!(t_found[i] || t_near[i])) continue;
+            if (!CheckCollisionPointRec(vp[i], cull)) continue;
+            blockers.id[blockers.n] = i;
+            blockers.big[blockers.n] = t_found[i] ? 1 : 0;
+            blockers.p[blockers.n] = vp[i];
+            ++blockers.n;
+        }
+    }
+
     BeginScissorMode((int)(sky.x * (float)sss), (int)(sky.y * (float)sss),
                      (int)(sky.width * (float)sss), (int)(sky.height * (float)sss));
     {
@@ -5737,23 +5932,41 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
                         continue;
 
                     bool same_ring = (pst == own);
+                    /* 阶段 0 内部的同阶段边不画。数据里「原始细胞 → 脂质囊泡 /
+                     * RNA 液滴 / 凝聚体 …」这 11 条也是同阶段父子，但原始细胞被
+                     * 钉在圆心，画出来就是 11 条从圆心射出的短线，糊成一团星芒，
+                     * 反而读不出「横向一支」。这层关系由「同一圈」本身表达。 */
+                    if (same_ring && pst == 0) continue;
                     /* 弧线用的是屏幕坐标：半径必须同样乘上 zoom，
                      * 否则放大后弧会缩在圈的里面、末端接不到目标节点。 */
                     float rr_x = tree_ring_rx(band) * zoom, rr_y = tree_ring_ry(band) * zoom;
 
                     --edge_budget;
+                    /* 形状先算一次（含避让），三层描边共用同一份折线：
+                     * 选中路线的光晕与主线必须完全重合，各算一遍会错位。 */
+                    TreeLinkPath lp = tree_plan_link(vp[p], vp[child], c2, rr_x, rr_y,
+                                                     same_ring, &blockers, p, child);
+
+                    /* 同阶段统一走青色虚线；跨阶段保留生态色/强调色的实线。
+                     * 这样“横向分出去的一支”和“往下一阶段推进”是两个视觉语汇，
+                     * 不用读图例也能认出来。 */
                     if (hi) {
                         float pulse = 0.5f + 0.5f * sinf(g_ui.time * 2.0f + (float)child * 0.4f);
-                        tree_link(vp[p], vp[child], c2, rr_x, rr_y, same_ring,
-                                  Fade(COL_ACCENT, 0.10f + 0.08f * pulse), 4.5f);
-                        tree_link(vp[p], vp[child], c2, rr_x, rr_y, same_ring,
-                                  Fade(COL_ACCENT, 0.55f + 0.30f * pulse), 2.0f);
+                        Color hot = same_ring ? COL_TEAL : COL_ACCENT;
+                        tree_draw_path(lp.pts, lp.n, Fade(hot, 0.10f + 0.08f * pulse),
+                                       4.5f, lp.dashed);
+                        tree_draw_path(lp.pts, lp.n, Fade(hot, 0.55f + 0.30f * pulse),
+                                       2.0f, lp.dashed);
                     } else if (lit) {
-                        tree_link(vp[p], vp[child], c2, rr_x, rr_y, same_ring,
-                                  Fade(ecology_color(child), 0.26f), 1.1f);
+                        /* 同阶段线比跨阶段粗一档：1.0 缩放下 1.3px 的虚线
+                         * 会被周围几十条实线淹掉，加粗到 1.6 才立得住。 */
+                        Color c1 = same_ring ? COL_TEAL : ecology_color(child);
+                        tree_draw_path(lp.pts, lp.n, Fade(c1, same_ring ? 0.42f : 0.26f),
+                                       same_ring ? 1.6f : 1.1f, lp.dashed);
                     } else {
-                        tree_link(vp[p], vp[child], c2, rr_x, rr_y, same_ring,
-                                  Fade(COL_LINE_STRONG, 0.10f), 1.0f);
+                        Color c1 = same_ring ? COL_TEAL : COL_LINE_STRONG;
+                        tree_draw_path(lp.pts, lp.n, Fade(c1, same_ring ? 0.20f : 0.10f),
+                                       same_ring ? 1.2f : 1.0f, lp.dashed);
                     }
                 }
             }
@@ -5986,11 +6199,18 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     }
 
     {
-        const char *lg[3] = { "选中路线", "已点亮", "未探索" };
-        Color lc[3] = { COL_ACCENT, COL_BIOMASS, COL_LINE_STRONG };
+        const char *lg[4] = { "选中路线", "已点亮", "未探索", "同阶段旁支" };
+        Color lc[4] = { COL_ACCENT, COL_BIOMASS, COL_LINE_STRONG, COL_TEAL };
         float lx = panel.x + 24.0f;
-        for (int i = 0; i < 3; ++i) {
-            DrawCircleV((Vector2){ lx + 3.0f, panel.y + panel.height - 18.0f }, 3.0f, lc[i]);
+        float ly = panel.y + panel.height - 18.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i == 3) {
+                /* 第 4 项是线型图例：两小段青色虚线，和星图里的同阶段弧同一个语汇 */
+                DrawLineEx((Vector2){ lx, ly }, (Vector2){ lx + 7.0f, ly }, 1.8f, COL_TEAL);
+                DrawLineEx((Vector2){ lx + 11.0f, ly }, (Vector2){ lx + 18.0f, ly }, 1.8f, COL_TEAL);
+            } else {
+                DrawCircleV((Vector2){ lx + 3.0f, ly }, 3.0f, lc[i]);
+            }
             ui_text(lg[i], lx + 12.0f, panel.y + panel.height - 25.0f, F_CAPTION, COL_FAINT);
             lx += 12.0f + ui_text_w(lg[i], F_CAPTION) + 18.0f;
         }
@@ -6001,9 +6221,45 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     }
 }
 
+/* 测试入口：按真实绘制路径生成一条亲缘线，返回折线采样数。
+ * 布局测试用它在“人为摆一个障碍节点”的场景下断言避让真的生效 ——
+ * 直接量绘制结果拿不到，所以把形状规划这一层单独暴露出来。
+ * 返回 ≤0 表示形状退化（半径非法且端点重合），此时不应该画线。 */
+int screens_tree_link_path(Vector2 a, Vector2 b, Vector2 g, float rx, float ry,
+                           bool same_ring, const Vector2 *block, int block_n,
+                           Vector2 out[], int cap)
+{
+    if (!out || cap <= 1) return 0;
+
+    TreeBlockers blk;
+    blk.n = 0;
+    if (block) {
+        for (int i = 0; i < block_n && blk.n < SPECIES_COUNT; ++i) {
+            /* id 用 -1：测试里的障碍不属于任何物种，永远参与判定 */
+            blk.id[blk.n] = -1;
+            blk.big[blk.n] = 1;   /* 按“点亮的节点”算，用满半径 */
+            blk.p[blk.n] = block[i];
+            ++blk.n;
+        }
+    }
+
+    TreeLinkPath lp = tree_plan_link(a, b, g, rx, ry, same_ring, &blk, -2, -3);
+    int n = lp.n < cap ? lp.n : cap;
+    for (int i = 0; i < n; ++i) out[i] = lp.pts[i];
+    return n;
+}
+
+/* 折线是否与给定圆（圆心 + 半径）相交 —— 测试用来判“线压到节点”。 */
+bool screens_tree_path_touches(const Vector2 *pts, int n, Vector2 center, float radius)
+{
+    if (!pts || n < 2) return false;
+    for (int i = 1; i < n; ++i) {
+        if (tree_seg_dist(pts[i - 1], pts[i], center) < radius) return true;
+    }
+    return false;
+}
+
 /* ---------------- 突变图谱 ---------------- */
-
-
 static Rectangle mut_list_panel_rect(void)
 {
     return (Rectangle){ 60.0f, 52.0f, 1160.0f, 612.0f };

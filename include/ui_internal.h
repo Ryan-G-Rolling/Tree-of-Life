@@ -384,6 +384,14 @@ MutListScroll screens_mut_list_scroll_target(const GameState *game, Vector2 mous
  * 但"哪些标点不许顶行首"这条契约是纯逻辑，可以直接锁住。 */
 bool screens_line_start_forbidden(const char *utf8_char);
 
+/* 星图连线的形状规划（含节点避让）。绘制与测试共用同一份实现：
+ * 测试在两点之间摆一个障碍节点，断言出来的折线不经过它。
+ * same_ring=true 走同阶段弧（虚线），false 走跨阶段弦（实线）。 */
+int  screens_tree_link_path(Vector2 a, Vector2 b, Vector2 g, float rx, float ry,
+                            bool same_ring, const Vector2 *block, int block_n,
+                            Vector2 out[], int cap);
+bool screens_tree_path_touches(const Vector2 *pts, int n, Vector2 center, float radius);
+
 /* 调试/截图用：强制切到某个页面或弹层（只在 --shot 模式下由 main.c 调用） */
 void ui_debug_force(UiScreen screen, UiOverlay overlay);
 void ui_debug_set_codex_tab(int tab);
