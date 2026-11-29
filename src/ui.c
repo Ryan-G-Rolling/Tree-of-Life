@@ -473,7 +473,14 @@ void ui_init(void)
     g_ui.pressed = -1;
     g_ui.last_phase = -1;
     g_ui.tree_sel = -1;
-    g_ui.tree_zoom = 1.0f;      /* memset 是 0，不显式设会让星图塌成一个点 */
+    /* 星图默认开在**树状**：14 列一列一阶段，横向越右越晚，打开就能看出
+     * 「谁是谁的祖辈」。环状仍可从顶栏「环状」按钮或星图内按 L 切回。
+     * tree_mode 必须在 memset 之后显式写 1 —— 否则默认 0 = 环状，
+     * 玩家得先找到切换按钮才知道有树状这回事。
+     * zoom 同理必须显式设：memset 归零会让整张图塌成一个点。树状全览取
+     * 0.34（2940×1674 按画框高度算出来），环状才是 1.0。 */
+    g_ui.tree_mode = 1;
+    g_ui.tree_zoom = 0.34f;
     g_ui.prev_env_id = -1;
     g_ui.crisis_env = -1;
 

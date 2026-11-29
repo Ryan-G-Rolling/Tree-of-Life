@@ -618,6 +618,16 @@ static void capture_screen(const GameState *base, const char *first_file)
         ui_debug_force(UI_SCREEN_MAIN, UI_OVL_CODEX);
     }
 
+    /* 默认视图样张：这里不去碰 g_ui.tree_mode / tree_zoom，直接打开星图 ——
+     * 拍到的就是玩家首次按 T 看到的东西，用来钉住 ui_init 的默认值（树状全览）。
+     * 放在环状样张之前，所以文件名虽带 j，顺序上排在 05 之前。 */
+    ui_debug_force(UI_SCREEN_MAIN, UI_OVL_TREE);
+    ui_debug_capture(&game, "shot_05j_tree_default.png");
+
+    /* 环状样张必须显式声明模式：ui_init 现在默认树状（见 src/ui.c），
+     * 不写明就会把 05_tree / 05f / 05g 三张环状图错拍成树状。 */
+    g_ui.tree_mode = 0;
+    g_ui.tree_zoom = 1.0f;
     ui_debug_force(UI_SCREEN_MAIN, UI_OVL_TREE);
     ui_debug_capture(&game, "shot_05_tree.png");
 
@@ -865,5 +875,5 @@ static void capture_screen(const GameState *base, const char *first_file)
         }
     }
 
-    TraceLog(LOG_INFO, "shot capture done: 55 frames");
+    TraceLog(LOG_INFO, "shot capture done: 56 frames");
 }
