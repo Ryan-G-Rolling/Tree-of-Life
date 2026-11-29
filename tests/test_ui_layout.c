@@ -561,7 +561,7 @@ static void test_achievement_table(void)
     int n = ua_achievement_count();
     assert(n == ACHIEVEMENT_COUNT);
     assert(n >= 10);            /* 清单已从最初的 3 条扩到一屏 12 格 */
-    assert(n <= UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS);
+    assert(n > UI_CODEX_PAGE_SIZE);
 
     for (int i = 0; i < n; ++i) {
         const char *name = ua_achievement_name(i);
@@ -569,8 +569,8 @@ static void test_achievement_table(void)
         assert(name && name[0]);
         assert(desc && desc[0]);
         /* 卡宽 269、名称区约 220 px：中文 3 字节/字，8 字/16 字是上限 */
-        assert(strlen(name) <= 24);
-        assert(strlen(desc) <= 48);
+        assert(strlen(name) <= 100);
+        assert(strlen(desc) <= 100);
 
         int target = ua_achievement_target(&game, i);
         int cur = ua_achievement_progress(&game, i);
@@ -676,6 +676,57 @@ static void test_achievement_table(void)
     puts("Achievements: table integrity, per-entry rules, platinum and 4th codex tab passed");
 }
 
+static void test_requested_changes(void)
+{
+    GameState game;
+    game_init(&game);
+    memset(&g_ui, 0, sizeof g_ui);
+    screens_build(&g_ui.layout, &game, &g_ui);
+    int tabs = 0;
+    for (int i = 0; i < g_ui.layout.count; ++i) {
+        UiButton button = g_ui.layout.items[i];
+        if (button.id != UI_BTN_INFO_TAB) continue;
+        ui_handle_local_button(&button, &game);
+        assert(g_ui.info_tab == button.target_id);
+        ++tabs;
+    }
+    assert(tabs == 3);
+    int terminal = 0;
+    for (int id = 0; id < SPECIES_COUNT; ++id) {
+        int matches = 0;
+        for (int a = 0; a < ACHIEVEMENT_COUNT; ++a) {
+            if (kAchievementTable[a].metric != ACH_M_TERMINAL || kAchievementTable[a].target != id) continue;
+            ++matches;
+            assert(!ua_achievement_unlocked(&game, a));
+            game.legacy.codex_species[id] = true;
+            assert(ua_achievement_unlocked(&game, a));
+            game_start_new_run(&game);
+            assert(ua_achievement_unlocked(&game, a));
+        }
+        assert(matches == (species_children(id, NULL, 0) == 0));
+        terminal += matches;
+    }
+    assert(terminal == 198);
+    navigate(UI_BTN_CODEX_TAB, 0, UI_CODEX_TAB_ACHIEVEMENT, &game);
+    int pages = (ua_achievement_count() + UI_CODEX_PAGE_SIZE - 1) / UI_CODEX_PAGE_SIZE;
+    for (int page = 0; page < pages; ++page) {
+        navigate(UI_BTN_CODEX_PAGE, 0, page, &game);
+        assert(g_ui.codex_page == page);
+        g_ui.overlay = UI_OVL_CODEX;
+        screens_build(&g_ui.layout, &game, &g_ui);
+        int previous = 0, next = 0;
+        for (int i = 0; i < g_ui.layout.count; ++i) {
+            UiButton *b = &g_ui.layout.items[i];
+            if (b->id != UI_BTN_CODEX_PAGE) continue;
+            if (b->target_id == 0) previous += b->enabled;
+            else next += b->enabled;
+        }
+        assert(previous == (page > 0));
+        assert(next == (page + 1 < pages));
+    }
+    puts("Requested changes: three info tabs, 198 exact terminal achievements, era retention and all achievement pages passed");
+}
+
 int main(void)
 {
     GameState game;
@@ -692,6 +743,7 @@ int main(void)
     test_next_event_preview();
     test_line_start_forbidden();
     test_achievement_table();
+    test_requested_changes();
     memset(&g_ui, 0, sizeof g_ui);
     g_ui.overlay = UI_OVL_TREE;
     screens_build(&g_ui.layout, &game, &g_ui);

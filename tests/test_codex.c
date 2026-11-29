@@ -22,7 +22,7 @@ int main(void)
             }
             for (const char *p = science; (p = strstr(p, "。")) != NULL; p += strlen("。"))
                 ++sentences;
-            assert(sentences >= 3 && sentences <= 4 && science_characters <= 120);
+            assert(sentences == 4 && science_characters <= 165);
             assert(strlen(entry->name) < 80 && strlen(entry->tagline) < 160);
             /* Every approved quote is short enough for the three-line card body. */
             int characters = 0;

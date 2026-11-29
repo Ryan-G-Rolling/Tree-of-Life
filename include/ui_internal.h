@@ -169,7 +169,7 @@ typedef struct {
     float hist[3][72];
     int hist_n;
     float hist_acc;
-    int ach_seen[24];  /* 成就解锁比对（Cookie Clicker 式“叮”一声的提示）。
+    int ach_seen[MAX_SPECIES + 24];  /* 成就解锁比对（Cookie Clicker 式“叮”一声的提示）。
                           长度按 data/achievements.h 的条目数留余量：表加成就时
                           不用再动这个数组，超出部分按取模复用即可。 */
 

@@ -138,7 +138,20 @@ def main():
     sp_texts = [compose_species(i, sp_names[i] + " " + n, phase, eco, kn, kd) for i, n, phase, eco, kn, kd in sp]
     mu_texts = [compose_mutation(i, mu_names[i] + " " + n, d, nums) for i, n, d, nums in mu]
 
-    assert all(t.count("。") == 3 and len(t) <= 120 for t in sp_texts + mu_texts)
+    additions = [
+        (("光合", "叶绿", "蓝细菌"), "光合作用固定的碳还能沿着食物网传递给其他生物。"),
+        (("真菌", "菌根", "地衣", "共生"), "共生关系也有维持成本，并不意味着双方在所有环境下都受益。"),
+        (("膜", "运输", "通道"), "细胞还需要调节离子浓度，才能维持内部环境的稳定。"),
+        (("DNA", "遗传", "突变", "基因"), "变异能否遗传给后代，还取决于它发生的细胞和繁殖方式。"),
+        (("幻想", "假说", "科幻"), "这些设定适合用来提出问题，不能替代现实中的实验和观测证据。"),
+    ]
+    def expand(text):
+        extra = next((v for keys, v in additions if any(k in text for k in keys)),
+                     "研究这些现象时，科学家会比较不同环境中的观测结果，并用实验检验解释。")
+        return text + extra
+    sp_texts = list(map(expand, sp_texts))
+    mu_texts = list(map(expand, mu_texts))
+    assert all(t.count("。") == 4 and len(t) <= 165 for t in sp_texts + mu_texts)
 
     lens = [len(t) for t in sp_texts] + [len(t) for t in mu_texts]
     print("len min/avg/max: %d / %.1f / %d" % (min(lens), sum(lens) / len(lens), max(lens)))

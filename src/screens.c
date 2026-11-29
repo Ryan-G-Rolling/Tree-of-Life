@@ -2873,7 +2873,7 @@ static void info_content_record(const GameState *game, Rectangle r)
         step = span / (float)total;
         size = step - 2.0f;
         if (size > 14.0f) size = 14.0f;
-        if (size < 5.0f) size = 5.0f;
+        if (size < 0.5f) size = 0.5f;
     }
     for (int i = 0; i < total; ++i) {
         bool un = ua_achievement_unlocked(game, i);
@@ -3443,7 +3443,7 @@ static void build_main(UiLayout *L, const GameState *game, const UIState *S)
         for (int i = 0; i < 3; ++i) {
             btn_add(L, UI_BTN_INFO_TAB,
                     (Rectangle){ tabs_x + (tab_w + gap) * (float)i, 507.0f, tab_w, H_CHIP },
-                    i, 0, true);
+                    i, i, true);
         }
     }
 
@@ -4185,7 +4185,7 @@ static Rectangle codex_detail_rect(void)
     /* 科普改成三句话（最长 83 字≈3 行）之后，按 8 行预留的 580 高会在正文下方
      * 空出 240 px，看着像内容没画完。改成 520 并竖直居中：正文 3~4 行时，
      * 正文末行到「返回图鉴」之间约留 40 px，既不满也不空。 */
-    return (Rectangle){ 400.0f, 100.0f, 480.0f, 520.0f };
+    return (Rectangle){ 400.0f, 70.0f, 480.0f, 580.0f };
 }
 
 static bool codex_found(const GameState *game, int kind, int id);
@@ -4261,7 +4261,7 @@ static int codex_visible_list(const GameState *game, int kind, int *out, int max
 static int codex_page_count(const GameState *game, int tab)
 {
     int list[SPECIES_COUNT];
-    int total = codex_visible_list(game, tab, list, SPECIES_COUNT);
+    int total = tab == UI_CODEX_TAB_ACHIEVEMENT ? ua_achievement_count() : codex_visible_list(game, tab, list, SPECIES_COUNT);
     return total > 0 ? (total + UI_CODEX_PAGE_SIZE - 1) / UI_CODEX_PAGE_SIZE : 1;
 }
 
@@ -4361,9 +4361,9 @@ static void build_overlay(UiLayout *L, const GameState *game, const UIState *S)
                                  102.0f, 32.0f }, i, i, true);
         }
         int list[SPECIES_COUNT];
-        int count = codex_visible_list(game, S->codex_tab, list, SPECIES_COUNT);
+        int count = S->codex_tab == UI_CODEX_TAB_ACHIEVEMENT ? ua_achievement_count() : codex_visible_list(game, S->codex_tab, list, SPECIES_COUNT);
         int first = codex_page_first(game, S);
-        for (int k = first; k < count && k < first + UI_CODEX_PAGE_SIZE; ++k) {
+        for (int k = first; S->codex_tab != UI_CODEX_TAB_ACHIEVEMENT && k < count && k < first + UI_CODEX_PAGE_SIZE; ++k) {
             int id = list[k];
             btn_add(L, UI_BTN_CODEX_ENTRY, codex_cell_rect(panel, k - first), id, S->codex_tab,
                     codex_found(game, S->codex_tab, id));
@@ -4920,9 +4920,11 @@ static void draw_achievement_card(const GameState *game, int index, Rectangle r)
     DrawRectangleRounded((Rectangle){ r.x + 6.0f, r.y + 14.0f, 3.0f, r.height - 28.0f },
                          1.0f, 4, Fade(accent, got ? 0.9f : 0.35f));
 
-    ui_text_strong(ua_achievement_name(index), r.x + 18.0f, r.y + 12.0f, F_BODY,
-                   got ? COL_TEXT : COL_DIM);
-    ui_text(ua_achievement_desc(index), r.x + 18.0f, r.y + 36.0f, F_CAPTION,
+    char title_rows[2][192];
+    int title_n = wrap_text_limited(ua_achievement_name(index), r.width - 52.0f, F_BODY, 2, title_rows);
+    for (int row = 0; row < title_n; ++row)
+        ui_text_strong(title_rows[row], r.x + 18.0f, r.y + 10.0f + row * 19.0f, F_BODY, got ? COL_TEXT : COL_DIM);
+    ui_text(ua_achievement_desc(index), r.x + 18.0f, r.y + 53.0f, F_CAPTION,
             got ? COL_DIM : COL_FAINT);
 
     /* 进度槽：底色比卡片暗一档，填充按 cur/target */
@@ -4946,13 +4948,19 @@ static void draw_achievement_card(const GameState *game, int index, Rectangle r)
 
 static void draw_achievement_page(const GameState *game, Rectangle panel)
 {
+    for (int i = 0; i < g_ui.layout.count; ++i) {
+        UiButton *button = &g_ui.layout.items[i];
+        if (button->id == UI_BTN_CODEX_PAGE)
+            ui_btn_draw(button, button->target_id == 0 ? "上一页" : "下一页", NULL, is_hot(&g_ui, button));
+    }
     int total = ua_achievement_count();
     int got = 0;
     for (int i = 0; i < total; ++i) if (ua_achievement_unlocked(game, i)) ++got;
 
     /* 网格：4 × 3 与另外两页同位同尺寸 */
     for (int i = 0; i < total && i < UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS; ++i) {
-        draw_achievement_card(game, i, codex_cell_rect(panel, i));
+        int first = (g_ui.codex_page * UI_CODEX_PAGE_SIZE);
+        if (first + i < total) draw_achievement_card(game, first + i, codex_cell_rect(panel, i));
     }
 
     /* 总进度放在网格下方，不占标题行 —— 标题行被四个页签占着，
@@ -4975,15 +4983,15 @@ static void draw_achievement_page(const GameState *game, Rectangle panel)
     /* 条目数超出网格时如实说明剩下多少没画，而不是静默截断 */
     if (total > UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS) {
         char more[96];
-        snprintf(more, sizeof(more), "还有 %d 项未显示",
-                 total - UI_ACH_GRID_COLS * UI_ACH_GRID_ROWS);
+        snprintf(more, sizeof(more), "第 %d / %d 页",
+                 g_ui.codex_page + 1, (total + UI_CODEX_PAGE_SIZE - 1) / UI_CODEX_PAGE_SIZE);
         ui_text_right(more, panel.x + panel.width - 24.0f, panel.y + 530.0f, F_CAPTION,
                       COL_FAINT);
     }
 
     /* 说明右对齐：左边让给进度条和计数，两行不抢同一条横带 */
     ui_text_right("成就从本局状态实时判定，不写入存档 · 白金需解锁其余全部",
-                  panel.x + panel.width - 24.0f, panel.y + 560.0f, F_CAPTION, COL_FAINT);
+                  panel.x + panel.width - 24.0f, panel.y + 586.0f, F_CAPTION, COL_FAINT);
 }
 
 static void draw_codex_overlay(const GameState *game, const UIState *S)
@@ -5013,7 +5021,7 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
 
     if (S->codex_tab == 0 || S->codex_tab == 1) {
         int list[SPECIES_COUNT];
-        int count = codex_visible_list(game, S->codex_tab, list, SPECIES_COUNT);
+        int count = S->codex_tab == UI_CODEX_TAB_ACHIEVEMENT ? ua_achievement_count() : codex_visible_list(game, S->codex_tab, list, SPECIES_COUNT);
         int first = codex_page_first(game, S);
         int discovered = 0;
         for (int k = 0; k < count; ++k) discovered += codex_found(game, S->codex_tab, list[k]);
@@ -5097,13 +5105,13 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
         int ac = 0;
         for (int i = 0; i < n; ++i) if (ua_achievement_unlocked(game, i)) ++ac;
         for (int i = 0; i < n; ++i) {
-            Rectangle seg = { panel.x + 24.0f + (float)i * 22.0f, panel.y + 244.0f, 18.0f, 10.0f };
+            Rectangle seg = { panel.x + 24.0f + (float)i * (300.0f / n), panel.y + 244.0f, 300.0f / n * 0.8f, 10.0f };
             ui_panel(seg, 3.0f, ua_achievement_unlocked(game, i) ? Fade(COL_EP, 0.85f)
                                                                  : COL_SURFACE_OFF, BLANK);
         }
         char ach_line[64];
         snprintf(ach_line, sizeof(ach_line), "%d / %d · 达成条件见「成就」页", ac, n);
-        ui_text(ach_line, panel.x + 36.0f + (float)n * 22.0f, panel.y + 240.0f,
+        ui_text(ach_line, panel.x + 340.0f, panel.y + 240.0f,
                 F_CAPTION, ac == n ? COL_EP : COL_DIM);
 
         /* 生涯摘要 */
@@ -5217,8 +5225,8 @@ static void draw_codex_detail(const GameState *game, const UIState *S)
             ui_text("科普小知识", panel.x + 28.0f, panel.y + 342.0f, F_CAPTION, accent);
             /* 三句话最长 83 字，按 424 px 宽约 3 行；给 4 行余量就够，
              * 不必按满屏 8 行预留（预留的那 4 行正是底部空白的来源）。 */
-            char rows[4][192];
-            int n = wrap_text_limited(sci, panel.width - 56.0f, F_BODY, 4, rows);
+            char rows[6][192];
+            int n = wrap_text_limited(sci, panel.width - 56.0f, F_BODY, 6, rows);
             for (int i = 0; i < n; ++i)
                 ui_text(rows[i], panel.x + 28.0f, panel.y + 364.0f + (float)i * 21.0f,
                         F_BODY, COL_TEXT);

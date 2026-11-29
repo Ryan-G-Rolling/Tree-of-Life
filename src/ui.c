@@ -252,7 +252,7 @@ void ui_handle_local_button(const UiButton *b, const GameState *game)
         g_ui.codex_page = 0;
         break;
     case UI_BTN_CODEX_PAGE: {
-        int count = codex_count((CodexKind)g_ui.codex_tab);
+        int count = g_ui.codex_tab == UI_CODEX_TAB_ACHIEVEMENT ? ua_achievement_count() : codex_count((CodexKind)g_ui.codex_tab);
         int last = count > 0 ? (count - 1) / UI_CODEX_PAGE_SIZE : 0;
         if (b->option >= 0 && b->option <= last) g_ui.codex_page = b->option;
         break;

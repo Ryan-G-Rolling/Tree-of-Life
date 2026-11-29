@@ -36,6 +36,7 @@ int mock_selftest(void);
 #endif
 
 #include "ui_internal.h"
+#include "ui_adapter.h"
 #include "codex.h"      /* 截图演示：按中文名定位图鉴条目 */
 
 #define SAVE_PATH "saves/treeoflife-v8.sav"
@@ -575,6 +576,11 @@ static void capture_screen(const GameState *base, const char *first_file)
      * 以及页脚那句说明有没有和最后一行的卡贴在一起。 */
     ui_debug_set_codex_tab(UI_CODEX_TAB_ACHIEVEMENT);
     ui_debug_capture(&game, "shot_04f_codex_ach.png");
+    g_ui.codex_page = 1;
+    ui_debug_capture(&game, "shot_04g_branch_ach.png");
+    g_ui.codex_page = (ua_achievement_count() - 1) / UI_CODEX_PAGE_SIZE;
+    ui_debug_capture(&game, "shot_04h_ach_last.png");
+    g_ui.codex_page = 0;
     ui_debug_set_codex_tab(0);
 
     /* 图鉴详情：物种大图里的生境背景（石松林 → 湿地与森林）。

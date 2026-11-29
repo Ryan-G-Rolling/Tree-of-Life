@@ -930,6 +930,10 @@ static int achievement_metric_value(const GameState *game, AchievementMetric met
     case ACH_M_BUFFS:      return game->run.buff_collected;
     case ACH_M_INSIGHT:    return game->run.insight_levels;
     case ACH_M_LEGACY:     return achievement_legacy_total(game);
+    case ACH_M_TERMINAL: {
+        int id = kAchievementTable[self_index].target;
+        return game->legacy.codex_species[id] || game->run.discovered_species[id];
+    }
     case ACH_M_NORMAL_DONE: {
         int n = 0;
         for (int i = 0; i < ACHIEVEMENT_COUNT; ++i) {
@@ -967,6 +971,7 @@ int ua_achievement_target(const GameState *game, int index)
 {
     if (index < 0 || index >= ACHIEVEMENT_COUNT) return 0;
 
+    if (kAchievementTable[index].metric == ACH_M_TERMINAL) return 1;
     int target = kAchievementTable[index].target;
     if (target != ACH_T_DYNAMIC) return target;
 
