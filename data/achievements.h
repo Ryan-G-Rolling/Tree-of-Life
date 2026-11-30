@@ -9,7 +9,7 @@
  * 边界：
  *   本表只描述"要达到什么"，不含任何 GameState 写入。
  *   metric 的取值由 ui_adapter.c 的 ua_achievement_value() 从只读 GameState
- *   实时派生，因此成就天然不落盘、不占存档字段，换档会重新判定。
+ *   实时派生；独立 Career 记录最佳进度与永久解锁，跨槽共享，不占规则存档字段。
  *   achievement_flags（LegacyState）保持保留位状态，规则层与 UI 都不写它。
  */
 #ifndef ACHIEVEMENTS_H

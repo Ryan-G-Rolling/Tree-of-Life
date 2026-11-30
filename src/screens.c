@@ -1,3 +1,4 @@
+#include "profile.h"
 /*
  * screens.c  ——  页面结构与绘制（Member C）
  *
@@ -2819,11 +2820,11 @@ static void info_content_next(const GameState *game, Rectangle r)
     y += 22.0f;
     int lit = 0;
     for (int i = 0; i < SPECIES_COUNT; ++i) {
-        if (game->legacy.codex_species[i]) ++lit;
+        if (career_species_known(game,i)) ++lit;
     }
     int mut_lit = 0;
     for (int i = 0; i < MUTATION_COUNT; ++i) {
-        if (game->legacy.codex_mutations[i]) ++mut_lit;
+        if (career_mutation_known(game,i)) ++mut_lit;
     }
     DrawCircleV((Vector2){ x + 3.0f, y + 7.0f }, 3.0f, COL_EP);
     {
@@ -2900,7 +2901,7 @@ static void info_content_record(const GameState *game, Rectangle r)
 
     int lit = 0;
     for (int i = 0; i < SPECIES_COUNT; ++i) {
-        if (game->legacy.codex_species[i]) ++lit;
+        if (career_species_known(game,i)) ++lit;
     }
     snprintf(c, sizeof(c), "%d / %d", lit, SPECIES_COUNT);
 
@@ -3422,7 +3423,7 @@ static void draw_ticker(const GameState *game)
     }
     case 5: {
         int lit = 0;
-        for (int i = 0; i < SPECIES_COUNT; ++i) if (game->legacy.codex_species[i]) ++lit;
+        for (int i = 0; i < SPECIES_COUNT; ++i) if (career_species_known(game,i)) ++lit;
         snprintf(msg, sizeof(msg), "图鉴已点亮 %d / %d 个物种，进化树上 %d 环正在发光",
                  lit, SPECIES_COUNT, stage + 1);
         break;
@@ -5036,8 +5037,8 @@ static void draw_legacy(const GameState *game, const UIState *S)
     /* 生涯档案：填掉按钮右侧的空白，顺手把跨轮数据摆出来 */
     {
         int sp = 0, mu = 0;
-        for (int i = 0; i < SPECIES_COUNT; ++i) if (game->legacy.codex_species[i]) sp++;
-        for (int i = 0; i < MUTATION_COUNT; ++i) if (game->legacy.codex_mutations[i]) mu++;
+        for (int i = 0; i < SPECIES_COUNT; ++i) if (career_species_known(game,i)) sp++;
+        for (int i = 0; i < MUTATION_COUNT; ++i) if (career_mutation_known(game,i)) mu++;
 
         Rectangle box = { 866.0f, 554.0f, 354.0f, 88.0f };
         ui_panel(box, R_CARD, Fade(COL_PANEL, 0.9f), Fade(COL_LINE, 0.5f));
@@ -5147,7 +5148,7 @@ static int codex_visible_list(const GameState *game, int kind, int *out, int max
     bool found[SPECIES_COUNT];
     bool inc[SPECIES_COUNT];
     for (int i = 0; i < SPECIES_COUNT; ++i) {
-        found[i] = game->legacy.codex_species[i] || game->run.discovered_species[i];
+        found[i] = career_species_known(game,i);
         inc[i] = found[i];
     }
     inc[0] = true;      /* 原始细胞永远是已知的起点 */
@@ -5211,8 +5212,8 @@ static bool codex_found(const GameState *game, int kind, int id)
 {
     if (!codex_entry((CodexKind)kind, id)) return false;
     return kind == CODEX_SPECIES
-         ? (game->legacy.codex_species[id] || game->run.discovered_species[id])
-         : (game->legacy.codex_mutations[id] || game->run.discovered_mutations[id]);
+         ? (career_species_known(game,id))
+         : (career_mutation_known(game,id));
 }
 
 static Rectangle codex_cell_rect(Rectangle panel, int slot)
@@ -5988,9 +5989,9 @@ static void draw_achievement_overlay(const GameState *game, const UIState *S)
     {
         int sp = 0, mu = 0;
         for (int i = 0; i < SPECIES_COUNT; ++i)
-            if (game->legacy.codex_species[i] || game->run.discovered_species[i]) ++sp;
+            if (career_species_known(game,i)) ++sp;
         for (int i = 0; i < MUTATION_COUNT; ++i)
-            if (game->legacy.codex_mutations[i] || game->run.discovered_mutations[i]) ++mu;
+            if (career_mutation_known(game,i)) ++mu;
 
         char era_v[48], sp_v[32], mu_v[32];
         snprintf(era_v, sizeof(era_v), "%d · 阶段 %d", game->run.era, ua_main_stage(game));
@@ -6159,8 +6160,8 @@ static void draw_codex_overlay(const GameState *game, const UIState *S)
                 env_total++;
                 if (game->run.survived_crises[i]) cr++;
             }
-            for (int i = 0; i < SPECIES_COUNT; ++i) if (game->legacy.codex_species[i]) sp++;
-            for (int i = 0; i < MUTATION_COUNT; ++i) if (game->legacy.codex_mutations[i]) mu++;
+            for (int i = 0; i < SPECIES_COUNT; ++i) if (career_species_known(game,i)) sp++;
+            for (int i = 0; i < MUTATION_COUNT; ++i) if (career_mutation_known(game,i)) mu++;
             for (int i = 0; i < 4; ++i) lv += game->legacy.levels[i];
 
             Rectangle sm = { panel.x + 24.0f, panel.y + 276.0f, panel.width - 48.0f, 150.0f };
@@ -7003,7 +7004,7 @@ static void tree_visibility(const GameState *game, bool found[SPECIES_COUNT],
                             bool near[SPECIES_COUNT])
 {
     for (int i = 0; i < SPECIES_COUNT; ++i) {
-        found[i] = game->legacy.codex_species[i] || game->run.discovered_species[i];
+        found[i] = career_species_known(game,i);
         near[i] = false;
     }
     for (int child = 1; child < SPECIES_COUNT; ++child) {
@@ -7043,7 +7044,7 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
     int discovered = 0;
     int found_stage_max = 0;
     for (int i = 0; i < SPECIES_COUNT; ++i) {
-        found_flag[i] = game->legacy.codex_species[i] || game->run.discovered_species[i];
+        found_flag[i] = career_species_known(game,i);
         if (found_flag[i]) {
             ++discovered;
             int st = ua_species_stage(i);
@@ -7367,7 +7368,7 @@ static void draw_tree_overlay(const GameState *game, const UIState *S)
                             if (j == i) continue;
                             /* 未探索的暗点不参与避让：它们只有 8px 且很淡，让标签绕开
                              * 186 个点等于一律放不下。只避让已点亮/当前/选中的节点。 */
-                            bool j_found = game->legacy.codex_species[j] || game->run.discovered_species[j];
+                            bool j_found = career_species_known(game,j);
                             if (!j_found && j != sel) continue;
                             if (vp[j].x < sky.x - nr || vp[j].x > sky.x + sky.width + nr) continue;
                             if (vp[j].y < sky.y - nr || vp[j].y > sky.y + sky.height + nr) continue;
@@ -7812,7 +7813,7 @@ static void draw_mut_list_overlay(const GameState *game, const UIState *S)
         char foot[160];
         int codex_mut = 0;
         for (int m = 0; m < MUTATION_COUNT; ++m) {
-            if (game->legacy.codex_mutations[m]) ++codex_mut;
+            if (career_mutation_known(game,m)) ++codex_mut;
         }
         snprintf(foot, sizeof(foot), "本轮 %d 项突变 · 图鉴收录 %d / %d · 共振 %d / %d",
                  total_owned, codex_mut, MUTATION_COUNT, active_n, syn_n);

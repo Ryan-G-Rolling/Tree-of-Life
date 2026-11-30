@@ -9,6 +9,7 @@
  * 注意：本文件不发 GameAction，只回答“点到了哪个按钮下标”。
  */
 #include <math.h>
+#include <string.h>
 
 #include "raylib.h"
 #include "ui_internal.h"
@@ -46,7 +47,12 @@ Vector2 input_mouse_virtual(void)
 bool input_click_pressed(void)  { return IsMouseButtonPressed(MOUSE_BUTTON_LEFT); }
 bool input_click_released(void) { return IsMouseButtonReleased(MOUSE_BUTTON_LEFT); }
 bool input_click_down(void)     { return IsMouseButtonDown(MOUSE_BUTTON_LEFT); }
-bool input_key_pressed(int key) { return IsKeyPressed(key); }
+static bool queued_keys[512];
+void input_poll_keys(void) {
+    memset(queued_keys,0,sizeof queued_keys);
+    int key;while((key=GetKeyPressed())!=0)if(key>0&&key<512)queued_keys[key]=true;
+}
+bool input_key_pressed(int key) { return (key>0&&key<512&&queued_keys[key])||IsKeyPressed(key); }
 float input_wheel(void)         { return GetMouseWheelMove(); }
 
 /* 本帧鼠标位移，换算到逻辑坐标（已除以窗口缩放），星图拖拽直接叠加即可 */

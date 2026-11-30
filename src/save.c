@@ -1,4 +1,5 @@
 #include "save.h"
+#include "user_io.h"
 #include "game_internal.h"
 
 #include <math.h>
@@ -133,7 +134,7 @@ SaveResult save_write(const char *path, const GameState *game)
     if (!temporary) return SAVE_FILE_ERROR;
     memcpy(temporary, path, length);
     memcpy(temporary + length, ".tmp", 5);
-    FILE *file = fopen(temporary, "wb");
+    FILE *file = user_open(temporary, "wb");
     if (!file) { free(temporary); return SAVE_FILE_ERROR; }
     uint32_t version = SAVE_VERSION;
     uint32_t payload_size = (uint32_t)sizeof(GameState);
@@ -144,24 +145,22 @@ SaveResult save_write(const char *path, const GameState *game)
         && fflush(file) == 0;
     if (fclose(file) != 0) success = 0;
     if (!success) {
-        remove(temporary);
+        user_remove(temporary);
         free(temporary);
         return SAVE_FILE_ERROR;
     }
-#ifdef _WIN32
-    success = MoveFileExA(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-#else
-    success = rename(temporary, path) == 0;
-#endif
-    if (!success) remove(temporary);
+    GameState check;
+    success = save_probe(temporary, &check) == SAVE_OK;
+    if(success)success = user_replace(temporary, path);
+    if (!success) user_remove(temporary);
     free(temporary);
     return success ? SAVE_OK : SAVE_FILE_ERROR;
 }
 
-SaveResult save_read(const char *path, GameState *out_game)
+static SaveResult read_game(const char *path, GameState *out_game, bool reset_clock)
 {
     if (!path || !*path || !out_game) return SAVE_INVALID_DATA;
-    FILE *file = fopen(path, "rb");
+    FILE *file = user_open(path, "rb");
     if (!file) return SAVE_FILE_ERROR;
     unsigned char actual_magic[8];
     uint32_t version = 0, payload_size = 0;
@@ -179,10 +178,13 @@ SaveResult save_read(const char *path, GameState *out_game)
         || ferror(file)
         || !valid_game(&candidate)) goto done;
     *out_game = candidate;
-    game_reset_timing();
+    if(reset_clock)game_reset_timing();
     status = SAVE_OK;
 done:
     fclose(file);
     return status;
 }
 
+
+SaveResult save_read(const char *path, GameState *game) { return read_game(path,game,true); }
+SaveResult save_probe(const char *path, GameState *game) { return read_game(path,game,false); }

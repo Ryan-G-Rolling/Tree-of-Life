@@ -265,6 +265,14 @@ void ui_font_init(void)
     }
 }
 
+void ui_font_ensure(const char *utf8) {
+    int before=g_cp_count;ui_font_register(utf8);
+    if(before!=g_cp_count&&IsWindowReady()) {
+        if(g_font_ready)UnloadFont(g_font);
+        g_font_ready=false;ui_font_init();
+    }
+}
+
 void ui_font_shutdown(void)
 {
     if (g_font_ready) UnloadFont(g_font);

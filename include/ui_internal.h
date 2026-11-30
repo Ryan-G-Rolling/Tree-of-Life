@@ -294,6 +294,7 @@ void ui_font_init(void);
 void ui_font_shutdown(void);
 /* 登记会被显示的中文串（在 ui_font_init 之前调用），用于生成字形集。 */
 void ui_font_register(const char *utf8);
+void ui_font_ensure(const char *utf8);
 
 float ui_text(const char *text, float x, float y, float size, Color color);
 float ui_text_w(const char *text, float size);
@@ -347,6 +348,7 @@ void ui_fx_draw(Vector2 c, float radius);
 /* ---------------- 输入（input.c） ---------------- */
 
 void input_begin_frame(void);
+void input_poll_keys(void);
 float input_ui_scale(void);
 float input_ui_off_x(void);
 float input_ui_off_y(void);

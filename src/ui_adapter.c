@@ -1,3 +1,4 @@
+#include "profile.h"
 /*
  * ui_adapter.c  ——  ui_adapter.h 的真实实现（集成版）
  *
@@ -890,11 +891,31 @@ const char *ua_legacy_effect(const GameState *game, int branch, int level, char 
     return buf;
 }
 
+static Career *g_career;
+void career_bind(Career *c) { g_career=c; }
+bool career_species_known(const GameState *g,int id) {
+    return id>=0 && id<MAX_SPECIES && ((g_career && g_career->species[id]) || (g && (g->legacy.codex_species[id] || g->run.discovered_species[id])));
+}
+bool career_mutation_known(const GameState *g,int id) {
+    return id>=0 && id<MAX_MUTATIONS && ((g_career && g_career->mutations[id]) || (g && (g->legacy.codex_mutations[id] || g->run.discovered_mutations[id])));
+}
+/* Stable keys independent of display order and localized names. */
+static int career_key(int index) {
+    if(kAchievementTable[index].metric==ACH_M_TERMINAL)return 10000+kAchievementTable[index].target;
+    switch(kAchievementTable[index].metric) {
+    case ACH_M_DIVERGED:return 101;case ACH_M_SPECIES:return 102;case ACH_M_CRISES:return 103;
+    case ACH_M_SLOTS:return 104;case ACH_M_STAGE:return 105;case ACH_M_ERA:return 106;
+    case ACH_M_MUTATIONS:return 107;case ACH_M_RARE:return 108;case ACH_M_BUFFS:return 109;
+    case ACH_M_INSIGHT:return 110;case ACH_M_LEGACY:return 111;case ACH_M_NORMAL_DONE:return 999;
+    default:return -1;
+    }
+}
+
 /* ================= B 侧：成就 ================= */
 
 /* 文案与目标值都在 data/achievements.h。这里只做一件事：把只读的 GameState
  * 翻译成"当前进度"数值。所有取值都是纯查询 —— 不写回 GameState、不消耗随机数，
- * 所以成就天然不落盘：AchievementState 里那个 achievement_flags 保留位依旧空着。 */
+ * 跨槽最佳值与永久解锁单独存入 Career；规则存档的 achievement_flags 仍保留。 */
 
 static int achievement_species(const GameState *game, int from)
 {
@@ -1016,6 +1037,10 @@ int ua_achievement_progress(const GameState *game, int index)
     if (index < 0 || index >= ACHIEVEMENT_COUNT) return 0;
 
     int value = achievement_metric_value(game, kAchievementTable[index].metric, index);
+    CareerEntry *e=g_career ? career_entry(g_career,career_key(index),false) : NULL;
+    int goal=ua_achievement_target(game,index);
+    if(e && e->unlocked)return goal;
+    if(e && e->target>0) { int best=(int)((long long)e->progress*goal/e->target); if(best>value)value=best; }
     int target = ua_achievement_target(game, index);
     if (value < 0) value = 0;
     if (target > 0 && value > target) value = target;
@@ -1027,6 +1052,27 @@ bool ua_achievement_unlocked(const GameState *game, int index)
 {
     if (!game || index < 0 || index >= ACHIEVEMENT_COUNT) return false;
     return ua_achievement_progress(game, index) >= ua_achievement_target(game, index);
+}
+
+bool career_observe(Career *c,const GameState *game) {
+    Career old=*c; GameState view=*game;
+    for(int i=0;i<MAX_SPECIES;i++) { c->species[i]|=game->legacy.codex_species[i]||game->run.discovered_species[i];view.legacy.codex_species[i]=c->species[i]; }
+    for(int i=0;i<MAX_MUTATIONS;i++) { c->mutations[i]|=game->legacy.codex_mutations[i]||game->run.discovered_mutations[i];view.legacy.codex_mutations[i]=c->mutations[i]; }
+    Career *prev=g_career;g_career=NULL;
+    int done=0;
+    for(int i=0;i<ACHIEVEMENT_COUNT;i++) {
+        if(i==ACHIEVEMENT_PLATINUM_INDEX)continue;
+        int v=ua_achievement_progress(&view,i), t=ua_achievement_target(&view,i);
+        CareerEntry *e=career_entry(c,career_key(i),true);
+        if(!e)continue;
+        if((long long)v*e->target >= (long long)e->progress*t){e->progress=v;e->target=t;}
+        if(v>=t)e->unlocked=1;
+        if(e->unlocked)done++;
+    }
+    CareerEntry *pl=career_entry(c,career_key(ACHIEVEMENT_PLATINUM_INDEX),true);
+    if(pl){pl->target=ACHIEVEMENT_COUNT-1;pl->progress=done;pl->unlocked=done==pl->target;}
+    g_career=prev;
+    return memcmp(&old,c,sizeof old)!=0;
 }
 
 /* ================= 字体字符集 ================= */

@@ -1,3 +1,5 @@
+#include "app.h"
+#include "profile.h"
 /*
  * ui.c  ——  UI 状态机、超采样画布、点击粒子与提示条（Member C）
  *
@@ -90,6 +92,11 @@ static int  g_hot_prev = -1;          /* 上一帧的悬停按钮，用于 hover
 static Music g_bgm = { 0 };
 static bool  g_bgm_ok = false;
 static float g_bgm_vol = 0.34f;
+static float user_master=1.0f,user_music=1.0f,user_sfx=1.0f;
+void ui_apply_audio(int master,int music,int sfx,bool muted) {
+    user_master=master/100.0f;user_music=music/100.0f;user_sfx=sfx/100.0f;g_user_mute=muted;
+    for(int i=0;i<SFX_COUNT;i++)if(IsSoundValid(g_sfx[i]))SetSoundVolume(g_sfx[i],muted?0:k_sfx[i].vol*user_master*user_sfx);
+}
 static float g_bgm_duck = 1.0f;
 static float g_bgm_pitch = 1.0f;
 
@@ -156,7 +163,7 @@ static void bgm_update(const GameState *game, float dt)
     g_bgm_duck  += ((crisis ? 0.32f : 1.0f) - g_bgm_duck) * k;
     g_bgm_pitch += ((crisis ? 0.955f : 1.0f) - g_bgm_pitch) * k;
 
-    SetMusicVolume(g_bgm, audio_silent() ? 0.0f : g_bgm_vol * g_bgm_duck);
+    SetMusicVolume(g_bgm, audio_silent() ? 0.0f : g_bgm_vol * g_bgm_duck * user_master * user_music);
     SetMusicPitch(g_bgm, g_bgm_pitch);
 }
 
@@ -262,7 +269,7 @@ static void play_sfx(int id, float scale)
     if (!IsSoundValid(g_sfx[id])) return;
     g_sfx_last[id] = g_ui.time;
 
-    float v = k_sfx[id].vol * scale;
+    float v = k_sfx[id].vol * scale * user_master * user_sfx;
     if (v > 1.0f) v = 1.0f;
     if (v <= 0.0f) return;
     SetSoundVolume(g_sfx[id], v);
@@ -449,8 +456,8 @@ void ui_handle_local_button(const UiButton *b, const GameState *game)
         const CodexEntry *entry = codex_entry((CodexKind)b->option, b->target_id);
         if (!entry) break;
         bool found = b->option == CODEX_SPECIES
-                   ? (game->legacy.codex_species[b->target_id] || game->run.discovered_species[b->target_id])
-                   : (game->legacy.codex_mutations[b->target_id] || game->run.discovered_mutations[b->target_id]);
+                   ? (career_species_known(game,b->target_id))
+                   : (career_mutation_known(game,b->target_id));
         if (!found) break;
         g_ui.codex_detail_kind = b->option;
         g_ui.codex_detail_id = b->target_id;
@@ -728,6 +735,14 @@ int ui_should_close(void)
     return WindowShouldClose() ? 1 : 0;
 }
 
+void ui_session_reset(const GameState *game) {
+    float time=g_ui.time;memset(&g_ui,0,sizeof g_ui);g_ui.time=time;
+    g_ui.hot=g_ui.pressed=-1;g_ui.tree_sel=-1;g_ui.tree_mode=1;g_ui.tree_zoom=0.34f;
+    g_ui.prev_env_id=g_ui.crisis_env=-1;g_ui.last_phase=-1;
+    g_ui.screen=screen_from_phase(game->phase);g_hot_prev=-1;
+    for(int i=0;i<ua_achievement_count()&&i<(int)(sizeof g_ui.ach_seen/sizeof g_ui.ach_seen[0]);i++)g_ui.ach_seen[i]=ua_achievement_unlocked(game,i);
+}
+
 /* ================= 每帧输入 ================= */
 
 static void fire(int index, const GameState *game, GameAction *out, bool *has_action)
@@ -878,7 +893,7 @@ bool ui_update(const GameState *game, GameAction *pending_action)
      * 为什么不是 M：M 已经被"打开突变面板"占用了（见下面主界面的快捷键），
      * 而字母键 A/V/C/T/E/B 全都有主。F2 是功能键，不会和任何游戏操作撞。
      * 静音状态下不能再靠 play_sfx 给反馈（它自己会 return），所以用 toast。 */
-    if (input_key_pressed(KEY_F2)) {
+    if (!g_app.profile && input_key_pressed(KEY_F2)) {
         g_user_mute = !g_user_mute;
         toast(g_user_mute ? "已静音（F2 键恢复）" : "声音已恢复", false, 1.6f);
         if (!g_user_mute) play_sfx(SFX_TAB, 1.0f);
@@ -1153,7 +1168,7 @@ void ui_render(const GameState *game, const ActionResult *last_result)
     /* BGM 先于一切图形：它要按危机状态调整音量/音高，
      * 而危机状态在这一帧里会被 crisis_watch() 改写，所以放在最前面读的是
      * 上一帧的结果 —— 差一帧（16ms）在听感上完全不可察。 */
-    bgm_update(game, dt);
+    bgm_update(app_shell()?NULL:game, dt);
 
     /* 采集浮字：1 → 0 走完约 0.7s */
     for (int i = 0; i < 3; ++i) {
@@ -1179,7 +1194,7 @@ void ui_render(const GameState *game, const ActionResult *last_result)
         if (g_ui.crisis_flash < 0.0f) g_ui.crisis_flash = 0.0f;
     }
 
-    crisis_watch(game);
+    if(!app_shell())crisis_watch(game);
 
     ui_fx_tick(dt);
 
@@ -1206,7 +1221,8 @@ void ui_render(const GameState *game, const ActionResult *last_result)
     BeginMode2D(ui_camera());
     /* z 序：静态星云 → 页面内容 → 提示条 → 前景暗角 */
     atm_draw_static();
-    screens_draw(game, &g_ui, last_result);
+    if(app_shell())app_draw();
+    else { screens_draw(game, &g_ui, last_result); if(g_app.profile&&app_playing())app_draw_hud(); }
     draw_toast();
     atm_draw_vignette();
     EndMode2D();
@@ -1356,7 +1372,7 @@ void ui_debug_capture(const GameState *game, const char *path)
     ClearBackground(COL_BG_DEEP);
     BeginMode2D(ui_camera());
     atm_draw_static();
-    screens_draw(game, &g_ui, NULL);
+    if(app_shell())app_draw(); else screens_draw(game, &g_ui, NULL);
     draw_toast();
     atm_draw_vignette();
     TraceLog(LOG_INFO, "CAPTURE %s: atm draw calls=%d", path, atm_last_call_count());

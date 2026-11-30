@@ -51,7 +51,7 @@ DIST_LDFLAGS = -static -static-libgcc
 CORE_SRC := src/game.c src/economy.c src/save.c \
             src/evolution.c src/species.c src/environment.c src/prestige.c src/legacy.c src/buffs.c
 UI_SRC   := src/main.c src/ui.c src/render.c src/screens.c src/input.c src/atmosphere.c src/tex.c \
-            src/ui_adapter.c src/embedded.c src/codex.c src/habitat.c
+            src/profile.c src/app.c src/ui_adapter.c src/embedded.c src/codex.c src/habitat.c
 
 RULES_SRC   := src/evolution.c src/species.c src/environment.c src/prestige.c src/legacy.c src/buffs.c
 CONTROL_SRC := src/game.c src/economy.c src/save.c
@@ -73,13 +73,13 @@ SHELL := cmd.exe
 RUN_EXE = $(subst /,\,$(1))
 MKDIR_P  = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
 CLEAN_CMD = if exist build rmdir /s /q build & if exist $(TARGET) del /q $(TARGET) & del /q shot_*.png 2>nul & exit /b 0
-EMB_COPY = copy /y
+EMB_COPY = copy /y "$(subst /,\,$(1))" "$(subst /,\,$(2))"
 CDDIR    = cd /d $(subst /,\,$(1))
 else
 RUN_EXE = $(1)
 MKDIR_P  = mkdir -p $(1)
 CLEAN_CMD = rm -rf build $(TARGET) shot_*.png
-EMB_COPY = cp -f
+EMB_COPY = cp -f "$(1)" "$(2)"
 CDDIR    = cd $(1)
 endif
 
@@ -167,17 +167,17 @@ shot: $(TARGET)
 # 拷成 build/emb/ 下的短名再转，符号才稳定是 _binary_font_ttf_start / _end。
 $(EMB_DIR)/font.o: assets/fonts/ui_zh.ttf
 	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/font.ttf
+	$(call EMB_COPY,$<,$(EMB_DIR)/font.ttf)
 	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) font.ttf font.o
 
 $(EMB_DIR)/nebula.o: assets/tex/nebula.png
 	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/nebula.png
+	$(call EMB_COPY,$<,$(EMB_DIR)/nebula.png)
 	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) nebula.png nebula.o
 
 $(EMB_DIR)/specimen.o: assets/tex/specimen.png
 	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/specimen.png
+	$(call EMB_COPY,$<,$(EMB_DIR)/specimen.png)
 	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) specimen.png specimen.o
 
 # 音效：一张清单驱动 14 条规则（以前 click/buy/evolve 三段是手抄的，
@@ -185,7 +185,7 @@ $(EMB_DIR)/specimen.o: assets/tex/specimen.png
 define SFX_EMB_RULE
 $(EMB_DIR)/$(1).o: assets/sfx/$(1).wav
 	@$$(call MKDIR_P,$$(EMB_DIR))
-	$$(EMB_COPY) $$< $$(EMB_DIR)/$(1).wav
+	$$(call EMB_COPY,$$<,$$(EMB_DIR)/$(1).wav)
 	$$(call CDDIR,$$(EMB_DIR)) && $$(EMB_OBJCOPY) $(1).wav $(1).o
 endef
 $(foreach s,$(SFX_NAMES),$(eval $(call SFX_EMB_RULE,$(s))))
@@ -195,7 +195,7 @@ $(foreach s,$(SFX_NAMES),$(eval $(call SFX_EMB_RULE,$(s))))
 # 和将来可能出现的 assets/sfx/main.wav 撞名）。
 $(EMB_DIR)/bgm_main.o: assets/bgm/main.wav
 	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/bgm_main.wav
+	$(call EMB_COPY,$<,$(EMB_DIR)/bgm_main.wav)
 	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) bgm_main.wav bgm_main.o
 
 # 形态族插画：objcopy 的符号从短文件名生成（morph_coccus.png →
@@ -203,7 +203,7 @@ $(EMB_DIR)/bgm_main.o: assets/bgm/main.wav
 define MORPH_EMB_RULE
 $(EMB_DIR)/morph_$(1).o: assets/tex/morph/$(1).png
 	@$$(call MKDIR_P,$$(EMB_DIR))
-	$$(EMB_COPY) $$< $$(EMB_DIR)/morph_$(1).png
+	$$(call EMB_COPY,$$<,$$(EMB_DIR)/morph_$(1).png)
 	$$(call CDDIR,$$(EMB_DIR)) && $$(EMB_OBJCOPY) morph_$(1).png morph_$(1).o
 endef
 $(foreach m,$(MORPH_EMB_NAMES),$(eval $(call MORPH_EMB_RULE,$(m))))
@@ -264,3 +264,10 @@ build/sanitize/test_ui_layout.exe: $(LAYOUT_SRC) $(HEADERS)
 	$(CC) $(SAN_FLAGS) -Wno-unused-parameter -ffunction-sections -fdata-sections \
 	      $(filter %.c,$^) -Wl,--gc-sections $(LAYOUT_LIBS) -o $@
 
+
+build/test_app.exe: tests/test_app.c $(filter-out build/src/main.o,$(OBJ))
+	$(CC) $(TEST_FLAGS) $^ -o $@ $(LIBS)
+
+.PHONY: test-app
+test-app: build/test_app.exe
+	$(call RUN_EXE,build/test_app.exe)

@@ -1,3 +1,4 @@
+#include "app.h"
 /*
  * main.c  ——  窗口、帧循环、固定步长（Member C）
  *
@@ -39,9 +40,6 @@ int mock_selftest(void);
 #include "ui_adapter.h"  /* 截图演示：遍历规则表里的同阶段父子对 */
 #include "codex.h"      /* 截图演示：按中文名定位图鉴条目 */
 
-#define SAVE_PATH "saves/treeoflife-v8.sav"
-#define FIXED_STEP 0.1
-#define AUTOSAVE_SECONDS 15.0
 
 /* 窗口默认 1600×900：逻辑画布 1280×720 的 1.25 倍，自动超采样档位 SS=2
  * （画布 2560×1440），非整数倍窗口也能拿到 SSAA 的下采样收益。 */
@@ -49,21 +47,7 @@ int mock_selftest(void);
 #define DEFAULT_WIN_H 900
 
 static void capture_screen(const GameState *game, const char *file);
-static void toggle_fullscreen(void);
 
-/* 15 秒自动存档 + 退出存档都写 saves/。目录不存在时 save_write 一定失败，
- * 而失败是静默的（只返回 SAVE_FILE_ERROR），玩家会以为进度丢了。
- * 这里在建窗后、第一次读档前把目录补上。 */
-static void ensure_save_dir(void)
-{
-    if (DirectoryExists("saves")) return;
-    int r = MAKE_DIR("saves");
-    if (r == 0 || DirectoryExists("saves")) {
-        TraceLog(LOG_INFO, "saves/ created");
-    } else {
-        TraceLog(LOG_WARNING, "saves/ cannot be created (errno=%d); progress will not persist", r);
-    }
-}
 
 int main(int argc, char **argv)
 {
@@ -71,11 +55,15 @@ int main(int argc, char **argv)
     bool shot_mode = false;
     int win_w = DEFAULT_WIN_W;
     int win_h = DEFAULT_WIN_H;
-    int forced_ss = 0; /* 0 = 按窗口自动推导，1..3 = 强制 */
+    int forced_ss = 0;
+    bool cli_size=false,cli_ss=false;
+    const char *data_root=NULL; /* explicit isolated data root for QA */
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--shot") == 0) {
             shot_mode = true;
+        } else if (strcmp(argv[i], "--data-dir") == 0 && i+1<argc) {
+            data_root=argv[++i];
         } else if (strcmp(argv[i], "--selftest") == 0) {
 #ifdef UI_MOCK
             return mock_selftest();
@@ -86,14 +74,18 @@ int main(int argc, char **argv)
             return 0;
 #endif
         } else if (strcmp(argv[i], "--w") == 0 && i + 1 < argc) {
-            win_w = atoi(argv[++i]);
+            cli_size=true;win_w = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--h") == 0 && i + 1 < argc) {
-            win_h = atoi(argv[++i]);
+            cli_size=true;win_h = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--ss") == 0 && i + 1 < argc) {
-            forced_ss = atoi(argv[++i]);
+            cli_ss=true;forced_ss = atoi(argv[++i]);
         }
     }
 
+    UserProfile profile;
+    profile_init(&profile,shot_mode?"build/shot-user":data_root);
+    if(!cli_size){win_w=profile.settings.width;win_h=profile.settings.height;}
+    if(!cli_ss)forced_ss=profile.settings.quality;
     if (win_w < 320) win_w = DEFAULT_WIN_W;
     if (win_h < 240) win_h = DEFAULT_WIN_H;
     if (forced_ss < 0) forced_ss = 0;
@@ -127,88 +119,62 @@ int main(int argc, char **argv)
                      min_w, min_h, mon_w, mon_h, UI_W, UI_H);
         }
     }
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     InitAudioDevice();
-    ensure_save_dir();
-
     GameState game;
-    memset(&game, 0, sizeof(game));
-
-#ifdef UI_MOCK
-    if (shot_mode) {
-        mock_fill_demo_state(&game);
-    } else {
-        if (save_read(SAVE_PATH, &game) != SAVE_OK) game_init(&game);
-    }
-#else
-    if (save_read(SAVE_PATH, &game) != SAVE_OK) game_init(&game);
-#endif
+    game_init(&game); /* display-only until a slot is explicitly chosen */
+    if(!shot_mode&&!data_root)profile_import(&profile,GetApplicationDirectory());
 
     ui_set_forced_ss(forced_ss);
     ui_init();
+    for(int i=0;i<3;i++)ui_font_ensure(profile.slots[i].name);
+    app_init(&profile,(shot_mode||cli_ss)?forced_ss:-1,cli_size);
     /* 截图批处理会连拍 56 帧，每帧都触发音效 —— 静音，否则等于放一段噪声。 */
     ui_set_muted(shot_mode);
 
     if (shot_mode) {
+        g_app.profile=NULL;career_bind(NULL);
         capture_screen(&game, "shot_01_main.png");
+        g_app.profile=&profile;career_bind(&profile.career);
+        app_capture_pages(&game);
         ui_shutdown();
         CloseAudioDevice();
         CloseWindow();
         return 0;
     }
 
-    double accumulator = 0.0;
-    double autosave_timer = 0.0;
     ActionResult last_result;
     memset(&last_result, 0, sizeof(last_result));
     bool has_result = false;
 
-    while (!ui_should_close()) {
-        /* F11 全屏切换。窗口尺寸变了，ui_render 会按新尺寸重算 SS 并重建画布。 */
-        if (IsKeyPressed(KEY_F11)) toggle_fullscreen();
-
-        GameAction action;
-        if (ui_update(&game, &action)) {
-            ActionResult result = game_apply_action(&game, action);
-            last_result = result;
-            has_result = true;
-            ui_notify_result(&game, action, result);
-            if (result.code == ACTION_OK) {
-                save_write(SAVE_PATH, &game);
-                autosave_timer = 0.0;
+    while (!g_app.quit) {
+        input_poll_keys();
+        bool was_playing=app_playing();
+        if(WindowShouldClose())app_request_close(&game);
+        if(g_app.quit)break;
+        app_tick(&game);
+        bool playing=app_playing();
+        if(!playing||!was_playing){has_result=false;}
+        if(playing) {
+            GameAction action;
+            /* A menu-to-game transition consumes its input frame. */
+            if(was_playing && ui_update(&game,&action)) {
+                app_observe(&game); /* capture achievements before era transitions */
+                ActionResult result=game_apply_action(&game,action);
+                app_observe(&game);last_result=result;has_result=true;
+                ui_notify_result(&game,action,result);
+                if(result.code==ACTION_OK){app_save(&game);g_app.autosave=0;}
             }
+            app_advance(&game,was_playing?(double)GetFrameTime():0);
         }
-
-        /* 真实时间 → 固定步。渲染帧率变化不影响模拟结果。 */
-        accumulator += (double)GetFrameTime();
-        if (accumulator > 0.5) accumulator = 0.5;
-        while (accumulator >= FIXED_STEP) {
-            game_update(&game, FIXED_STEP);
-            accumulator -= FIXED_STEP;
-        }
-
-        autosave_timer += (double)GetFrameTime();
-        if (autosave_timer >= AUTOSAVE_SECONDS) {
-            save_write(SAVE_PATH, &game);
-            autosave_timer = 0.0;
-        }
-
-        ui_render(&game, has_result ? &last_result : NULL);
+        ui_render(&game,has_result?&last_result:NULL);
     }
 
-    save_write(SAVE_PATH, &game);
     ui_shutdown();
     CloseAudioDevice();
     CloseWindow();
     return 0;
-}
-
-/* F11：切全屏 / 回窗口化。
- * 用 borderless 全屏（铺满当前显示器 + 原生分辨率）而不是改显示模式的独占全屏：
- * 4K 显示器上全屏即 3840×2160 → SS=3，不闪屏、不改用户桌面分辨率。 */
-static void toggle_fullscreen(void)
-{
-    ToggleBorderlessWindowed();
 }
 
 /* ================= 截图演示状态 =================

@@ -32,5 +32,7 @@ int ui_should_close(void);
 /* 静音开关。--shot 时由 main 置 true：截图批处理会连拍 56 帧、每帧都触发
    若干音效，开着就是噪声，还会和机器的其他声音混在一起。 */
 void ui_set_muted(bool muted);
+void ui_apply_audio(int master,int music,int sfx,bool muted);
+void ui_session_reset(const GameState *game);
 
 #endif /* UI_PUBLIC_H */

@@ -803,9 +803,8 @@ typedef struct {
     int best_era;
     int best_evolution_points;
     double best_biomass;
-    /* 存档 v8 预留的成长成就位，目前没有任何读写方。
-     * 当前成就由 UI 从只读 GameState 实时派生（见 data/achievements.h 与
-     * ua_achievement_progress），刻意不落盘；要做「跨存档生涯成就」时再由存档层接手。 */
+    /* 存档 v8 预留位，规则层仍不使用。跨存档成就由独立 Career 文件保存，
+     * 不改变 GameState 布局，也不将全局收集结果写回规则存档。 */
     unsigned int achievement_flags;
 } LegacyState;
 
