@@ -11,6 +11,9 @@ shot_*.png
 .vs/
 tests/.vs/
 saves/
+# 交付物不入库。4K 截图单张 6-7MB，曾把仓库撑到 572MB，
+# 导致 GitHub 端 push 协商超时（HTTP 408）。忽略规则对已跟踪文件无效，
+# 必须先用 git rm --cached 移出索引，切勿用 git add -f 加回来。
 deliverables/
 data.zip
 claude-ds.ps1
