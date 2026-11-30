@@ -49,3 +49,6 @@ jobs:
         run: mingw32-make test WARN='-Wall -Wextra -Wno-unused-parameter'
       - name: Production UI layout test
         run: mingw32-make test-layout test-ui test-sfx test-app
+
+      - name: Build GUI game and launcher with Windows resources
+        run: mingw32-make all

@@ -1574,3 +1574,13 @@ evolve 改成 era）；make test 29 组 130,943 项 + 36 接线 + 集成 + 60 �
 - 交付：重建根目录普通版、dist 与 deliverables/TreeOfLife.exe，同名 Tree-of-Life-20261126.zip 更新普通程序、全部运行资产和包内说明。压缩包程序与当前构建逐字节一致，含 15 个音频文件且无用户记录；单文件两份一致，SHA256 3ef1ecd20ba943cb003509de7b29cad08d9926e82aefa095844bd2f0f4d66569。单文件独立目录 --shot --ss 1 运行退出 0，62 张截图，无 warning/error，sfx 14/14、BGM 32 秒内嵌加载。截图保存在 deliverables/screens/，本轮为 1280×720。
 - 收尾与同步：本轮开始前 build/ 不存在，核实绝对路径后清理本轮生成的构建对象、隔离测试数据、打包暂存及重复截图；最终交付与用户原有存档保留。main 提交并推送本轮源码/文档/测试，交付物按既有 .gitignore 仅保留本地，最终同步状态以 Git 核查为准。
 - 限制：未运行本机 ASan/UBSan、重跑 1000 种子平衡或主观外放听感验收；远端 CI 结果未在本轮核验。较早存档版本不转换属于本轮确定范围。
+
+## 2026-11-30 · Codex · Windows 图形交付、图标与版本信息
+
+- 发布收尾：用户授权去除启动终端、补图标/版本并检查交付。Makefile 按 MinGW 目标为普通版和单文件版链接 -mwindows，测试程序保留控制台；三份游戏/启动器 PE 均核验为 Subsystem 2（Windows GUI）。
+- 入口：删除原根目录试玩.bat，新增 src/launcher_win.c 编译为根目录 PlayTreeOfLife.exe。启动器自身也是 GUI 程序，用宽字符自身路径定位 deliverables/TreeOfLife.exe，支持移动整个工程目录及转发参数；缺文件/启动失败显示图形提示。README 同步新入口，Windows CI 增加游戏、启动器与资源编译检查。
+- 图标与版本：新增 assets/windows/app.rc、treeoflife.ico、include/release.h、include/app_icon.h、tools/gen_app_icon.py。程序化绘制青绿色生命树图标，ICO 含 16/24/32/48/64/128/256 七尺寸；窗口从内嵌 PNG 设置同款图标，不依赖外置图标。文件版本 0.1.0.0、产品版本 0.1.0 Preview，带团队/产品描述与预览标记；制作人员和菜单页脚显示版本。图标重生成需 Pillow，运行与正常构建不需要 Python 图像依赖。
+- 验证：重新构建普通/单文件版和 GUI 启动器；修正首次构建的 UNICODE 重复定义后成功，无后续编译告警。test-app 的槽位、生涯、设置、中文路径、备份、损坏、失败保存与导入回归通过，15 项音频素材检查通过。新单文件在隔离目录 --shot --ss 1 退出 0，62 张截图，日志无 warning/error，14/14 内嵌音效和 32 秒 BGM 加载成功。将启动器与交付子目录复制到独立目录后，启动器成功转发截图参数并完成 62 张截图。真实窗口检查标题栏显示新图标、开始页显示版本，验收窗口已关闭。
+- 交付：覆盖根目录普通程序、dist/TreeOfLife.exe、deliverables/TreeOfLife.exe 和原同名 Tree-of-Life-20261126.zip；压缩包说明改为 GUI 预览版入口，程序逐字节匹配当前构建，15 个音频资源齐全且无用户记录。单文件两份相同，SHA256 3d1acadd5f7bd01d0841316f7f2e3e5ef9cf78f20932fdf3bec1dd61c47cee46。交付截图更新并保留在 deliverables/screens/。
+- 验收边界：本轮是本机隔离目录、二进制资源与音频文件验证，未获得另一台实体电脑，未验证实际扬声器听感；没有将本机结果当作异机验收。游戏规则和存档格式未改，用户原有存档未修改。
+- 收尾：核查 build/ 顶层均为本轮对象、资源中间文件、隔离测试档/截图、打包暂存和日志后，确认绝对路径在工程内并删除；清理本轮 .local/gui-release-build.log，保留既有 .local/deps。最终交付物与根目录图形入口保留，源码/说明/日志在 main 提交并同步，最终状态以 Git 核查为准。

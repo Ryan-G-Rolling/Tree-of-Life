@@ -1,3 +1,4 @@
+#include "app_icon.h"
 #include "app.h"
 /*
  * main.c  ——  窗口、帧循环、固定步长（Member C）
@@ -101,6 +102,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "InitWindow failed\n");
         return 1;
     }
+
+    Image window_icon=LoadImageFromMemory(".png",TOL_ICON_PNG,(int)sizeof TOL_ICON_PNG);
+    if(IsImageValid(window_icon)){SetWindowIcon(window_icon);UnloadImage(window_icon);}
 
     /* 最小窗口 = 逻辑画布 1:1（1280×720）。1366×768 这类小屏放不下 720 高的窗口
      * 会被任务栏切掉底栏，所以按显示器可用区域回退，宁可降档不许裁切。 */

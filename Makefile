@@ -24,6 +24,13 @@ endif
 LIBS    ?= -lraylib -lopengl32 -lgdi32 -lwinmm -lole32 -lshell32 -lm
 
 TARGET  := treeoflife.exe
+TARGET_TRIPLE := $(shell $(CC) -dumpmachine)
+ifneq (,$(findstring mingw,$(TARGET_TRIPLE)))
+APP_LDFLAGS := -mwindows
+APP_RESOURCE := build/app_resource.o
+LAUNCHER := PlayTreeOfLife.exe
+endif
+WINDRES ?= windres
 
 # ---- 单文件发布（make dist）--------------------------------------------------
 # 把 assets/ 里的字体、两张纹理、三个音效用 objcopy 编成 .o 链进 exe，
@@ -72,13 +79,13 @@ SHELL := cmd.exe
 .SHELLFLAGS := /c
 RUN_EXE = $(subst /,\,$(1))
 MKDIR_P  = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
-CLEAN_CMD = if exist build rmdir /s /q build & if exist $(TARGET) del /q $(TARGET) & del /q shot_*.png 2>nul & exit /b 0
+CLEAN_CMD = if exist build rmdir /s /q build & if exist $(TARGET) del /q $(TARGET) & if exist PlayTreeOfLife.exe del /q PlayTreeOfLife.exe & del /q shot_*.png 2>nul & exit /b 0
 EMB_COPY = copy /y "$(subst /,\,$(1))" "$(subst /,\,$(2))"
 CDDIR    = cd /d $(subst /,\,$(1))
 else
 RUN_EXE = $(1)
 MKDIR_P  = mkdir -p $(1)
-CLEAN_CMD = rm -rf build $(TARGET) shot_*.png
+CLEAN_CMD = rm -rf build $(TARGET) PlayTreeOfLife.exe shot_*.png
 EMB_COPY = cp -f "$(1)" "$(2)"
 CDDIR    = cd $(1)
 endif
@@ -87,10 +94,21 @@ endif
 
 PYTHON ?= python
 
-all: $(TARGET)
+all: $(TARGET) $(LAUNCHER)
 
-$(TARGET): $(OBJ)
-	$(CC) $(OBJ) -o $@ $(LIBS)
+$(TARGET): $(OBJ) $(APP_RESOURCE)
+	$(CC) $(OBJ) $(APP_RESOURCE) -o $@ $(LIBS) $(APP_LDFLAGS)
+
+build/app_resource.o: assets/windows/app.rc assets/windows/treeoflife.ico include/release.h
+	@$(call MKDIR_P,build)
+	$(WINDRES) -Iinclude $< -O coff -o $@
+
+build/launcher_resource.o: assets/windows/app.rc assets/windows/treeoflife.ico include/release.h
+	@$(call MKDIR_P,build)
+	$(WINDRES) -Iinclude -DTOL_LAUNCHER $< -O coff -o $@
+
+PlayTreeOfLife.exe: src/launcher_win.c build/launcher_resource.o
+	$(CC) $(STD) -Wall -Wextra -Wpedantic -Werror -O2 -municode -mwindows $^ -o $@ -lshell32 -static -static-libgcc
 
 HEADERS := $(wildcard include/*.h data/*.h) src/game_internal.h
 
@@ -214,10 +232,10 @@ build/emb_obj/embedded.o: src/embedded.c include/embedded.h
 	$(CC) $(CFLAGS) -DEMBED_ASSETS -c $< -o $@
 
 # 单文件 exe：复用普通构建的 .o，只把 embedded.o 换成内嵌版并追加资源 .o。
-dist: $(OBJ) build/emb_obj/embedded.o $(EMB_OBJS)
+dist: $(OBJ) build/emb_obj/embedded.o $(EMB_OBJS) $(APP_RESOURCE)
 	@$(call MKDIR_P,$(DIST_DIR))
-	$(CC) $(filter-out build/src/embedded.o,$(OBJ)) build/emb_obj/embedded.o $(EMB_OBJS) \
-	      -o $(DIST_EXE) $(LIBS) $(DIST_LDFLAGS)
+	$(CC) $(filter-out build/src/embedded.o,$(OBJ)) build/emb_obj/embedded.o $(EMB_OBJS) $(APP_RESOURCE) \
+	      -o $(DIST_EXE) $(LIBS) $(DIST_LDFLAGS) $(APP_LDFLAGS)
 	@echo "dist: $(DIST_EXE)"
 
 clean:

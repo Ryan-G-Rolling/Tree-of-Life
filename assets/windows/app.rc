@@ -1,0 +1,35 @@
+#include <winver.h>
+#include "release.h"
+1 ICON "assets/windows/treeoflife.ico"
+1 VERSIONINFO
+ FILEVERSION TOL_VERSION_NUMBER
+ PRODUCTVERSION TOL_VERSION_NUMBER
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VS_FF_PRERELEASE
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "CompanyName", "Tree of Life Team\0"
+#ifdef TOL_LAUNCHER
+   VALUE "FileDescription", "Tree of Life Launcher\0"
+   VALUE "OriginalFilename", "PlayTreeOfLife.exe\0"
+#else
+   VALUE "FileDescription", "Tree of Life - Evolution and Legacy\0"
+   VALUE "OriginalFilename", "TreeOfLife.exe\0"
+#endif
+   VALUE "FileVersion", TOL_VERSION_STRING "\0"
+   VALUE "ProductName", "Tree of Life\0"
+   VALUE "ProductVersion", TOL_PRODUCT_VERSION "\0"
+   VALUE "LegalCopyright", "Copyright 2026 Tree of Life Team\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

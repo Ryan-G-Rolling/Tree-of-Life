@@ -1,3 +1,4 @@
+#include "release.h"
 #include "app.h"
 #include "ui.h"
 #include "ui_internal.h"
@@ -285,7 +286,7 @@ void app_draw(void) {
         for(int i=0;i<6;i++)ui_text(lines[i],110,192+i*53,20,i==4?COL_TEAL:COL_TEXT);}
         button(B_BACK,"返回",110,558,220,true);break;
     case APP_CREDITS:
-        title("制作人员","Tree of Life · C 团队项目");
+        title("制作人员","Tree of Life · C 团队项目 · " TOL_PRODUCT_VERSION);
         ui_text("A · 游戏控制与资源经济",120,210,24,COL_TEXT);ui_text("B · 进化规则、内容与数值",120,275,24,COL_TEXT);
         ui_text("C · 界面、视觉与交互音频",120,340,24,COL_TEXT);ui_text("使用 raylib 5.5 · 感谢每一位参与开发与试玩的伙伴",120,430,18,COL_DIM);
         button(B_BACK,"返回",110,558,220,true);break;
@@ -293,7 +294,7 @@ void app_draw(void) {
     }
     if(g_app.save_failed)ui_text("保存失败：请重试，或明确放弃未保存进度后离开",64,672,14,COL_ATP);
     else if(g_app.message[0])ui_text(g_app.message,64,672,14,COL_ATP);
-    ui_text_right("生命之树  /  本机生涯",1210,637,12,COL_FAINT);
+    ui_text_right("生命之树  /  " TOL_PRODUCT_VERSION,1210,637,12,COL_FAINT);
 }
 void app_capture_pages(const GameState *game) {
     App saved=g_app;SaveSlot slots[3];memcpy(slots,g_app.profile->slots,sizeof slots);

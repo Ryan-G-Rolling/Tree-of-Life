@@ -1,0 +1,6 @@
+#ifndef TREE_OF_LIFE_RELEASE_H
+#define TREE_OF_LIFE_RELEASE_H
+#define TOL_VERSION_NUMBER 0,1,0,0
+#define TOL_VERSION_STRING "0.1.0.0"
+#define TOL_PRODUCT_VERSION "0.1.0 Preview"
+#endif
