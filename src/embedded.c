@@ -49,6 +49,9 @@ extern const unsigned char _binary_speciate_wav_start[];
 extern const unsigned char _binary_speciate_wav_end[];
 extern const unsigned char _binary_mutate_wav_start[];
 extern const unsigned char _binary_mutate_wav_end[];
+/* BGM：Makefile 里拷成短名 bgm_main.wav，所以符号是 _binary_bgm_main_wav_*。 */
+extern const unsigned char _binary_bgm_main_wav_start[];
+extern const unsigned char _binary_bgm_main_wav_end[];
 
 /* 19 张形态族插画：objcopy 符号取自 build/emb/ 下的短文件名。
  * 列表顺序必须与 tex.h 的 TexMorph 完全对应。 */
@@ -84,6 +87,7 @@ static const unsigned char *const k_start[EMB_COUNT] = {
     _binary_reward_wav_start,
     _binary_speciate_wav_start,
     _binary_mutate_wav_start,
+    _binary_bgm_main_wav_start,
     EMB_MORPH_LIST(EMB_MORPH_START)
 };
 
@@ -105,6 +109,7 @@ static const unsigned char *const k_end[EMB_COUNT] = {
     _binary_reward_wav_end,
     _binary_speciate_wav_end,
     _binary_mutate_wav_end,
+    _binary_bgm_main_wav_end,
     EMB_MORPH_LIST(EMB_MORPH_END)
 };
 

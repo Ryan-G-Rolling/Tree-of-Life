@@ -34,6 +34,9 @@ typedef enum {
     EMB_REWARD,       /* assets/sfx/reward.wav   领取奖励 / 增益 */
     EMB_SPECIATE,     /* assets/sfx/speciate.wav 分化出新物种 */
     EMB_MUTATE,       /* assets/sfx/mutate.wav   选择突变 */
+    /* 背景音乐：和音效不是一类东西 —— 它是循环流（raylib Music），
+     * 加载方式、播放接口、音量语义都不同，所以单独一个 id。 */
+    EMB_BGM,          /* assets/bgm/main.wav     32 秒无缝循环 */
     /* 19 张形态族插画，顺序必须与 tex.h 的 TexMorph 一致；
      * 用 emb_morph_id() 把形态族号换算成资源 id。 */
     EMB_TEXM_FIRST,

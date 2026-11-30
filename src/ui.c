@@ -74,9 +74,28 @@ static Sound g_sfx[SFX_COUNT];
 static float g_sfx_last[SFX_COUNT];   /* 上次播放的时刻（g_ui.time），用于节流 */
 static bool g_audio = false;
 static bool g_muted = false;          /* 截图模式由 main 置位，见 ui_set_muted */
+static bool g_user_mute = false;      /* 玩家按 M 切换；与截图强制静音分开，
+                                       * 否则 --shot 跑完会把玩家自己的设置改掉 */
 static int  g_hot_prev = -1;          /* 上一帧的悬停按钮，用于 hover 音只响"进入"那一刻 */
 
+/* ---------------- 背景音乐 ----------------
+ * 和音效不是一类：音效是 Sound（一次性，播完释放），BGM 是 Music 流
+ * （循环，按缓冲区取）。所以加载、播放、音量、释放都走另一套接口。
+ *
+ * 音量分三层相乘，缺失任何一层都会让"危机"这个设计失效：
+ *   g_bgm_vol   基准（0.34）—— 音乐是背景，不能盖住音效和思考
+ *   g_bgm_duck  危机压低（→0.32）—— 危机时该听见的是警报，不是和弦
+ *   g_bgm_pitch 危机降调（→0.955）—— 连带变慢，像磁带被拉住
+ * 后两者都做指数平滑，避免 0.1 秒内音量骤降造成的"抽一下"。 */
+static Music g_bgm = { 0 };
+static bool  g_bgm_ok = false;
+static float g_bgm_vol = 0.34f;
+static float g_bgm_duck = 1.0f;
+static float g_bgm_pitch = 1.0f;
+
 void ui_set_muted(bool muted) { g_muted = muted; }
+
+static bool audio_silent(void) { return g_muted || g_user_mute; }
 
 /* 音效加载：内嵌优先（单文件版），否则退回文件路径。
  * 波形先解到内存再转 Sound，解完立刻 UnloadWave —— 与 LoadSound 内部一致。
@@ -95,6 +114,50 @@ static Sound load_sound(EmbId id, const char *path)
     Sound snd = LoadSoundFromWave(w);
     UnloadWave(w);
     return snd;
+}
+
+/* BGM 加载：Music 是流，不能像 Sound 那样"解成 Wave 再丢"。
+ * 内存版必须由 raylib 持有 PCM（它自己按缓冲区取），所以这里**不能**
+ * UnloadWave —— 交给 UnloadMusicStream 收尾。 */
+static Music load_music(EmbId id, const char *path)
+{
+    const unsigned char *data = NULL;
+    int size = 0;
+    if (emb_get(id, &data, &size)) {
+        return LoadMusicStreamFromMemory(".wav", data, size);
+    }
+    if (FileExists(path)) return LoadMusicStream(path);
+    return (Music){ 0 };
+}
+
+/* 危机期间的听觉环境：不只是音效响一下，整条音乐都被压住、拖慢。
+ * 判定用的是"事件正在生效"而不是"横幅还在 2.2 秒内" —— 真正的危机常常
+ * 持续几十秒，如果只压 2.2 秒，剩下的时间玩家又会听到轻快的和弦。 */
+static bool bgm_in_crisis(const GameState *game)
+{
+    if (!game || game->phase != PHASE_RUNNING) return false;
+    double rem = 0.0, tot = 1.0;
+    bool in_event = false;
+    ua_environment_timer(game, &rem, &tot, &in_event);
+    return in_event && ua_environment_is_crisis(game->run.current_environment_id);
+}
+
+/* 每帧调用（在 ui_render 开头）。三件事：喂流、平滑音量、平滑音高。
+ * dt 已经在别处 clamp 到 0.12，所以指数逼近不会因为掉帧跳过头。 */
+static void bgm_update(const GameState *game, float dt)
+{
+    if (!g_bgm_ok) return;
+
+    UpdateMusicStream(g_bgm);
+
+    bool crisis = bgm_in_crisis(game) && !audio_silent();
+    float k = 1.0f - expf(-dt * 3.2f);        /* 时间常数 ~0.31s */
+
+    g_bgm_duck  += ((crisis ? 0.32f : 1.0f) - g_bgm_duck) * k;
+    g_bgm_pitch += ((crisis ? 0.955f : 1.0f) - g_bgm_pitch) * k;
+
+    SetMusicVolume(g_bgm, audio_silent() ? 0.0f : g_bgm_vol * g_bgm_duck);
+    SetMusicPitch(g_bgm, g_bgm_pitch);
 }
 
 /* ================= 超采样画布 ================= */
@@ -193,7 +256,7 @@ static void toast(const char *text, bool bad, float seconds)
  * 用 g_ui.time 而不是累计浮点，偏移由渲染帧推进，不受帧率影响。 */
 static void play_sfx(int id, float scale)
 {
-    if (!g_audio || g_muted) return;
+    if (!g_audio || audio_silent()) return;
     if (id < 0 || id >= SFX_COUNT) return;
     if (g_sfx_last[id] > 0.0f && g_ui.time - g_sfx_last[id] < k_sfx[id].gap) return;
     if (!IsSoundValid(g_sfx[id])) return;
@@ -621,6 +684,20 @@ void ui_init(void)
          * 而不是等玩家发现"某个操作没声音"（那种 bug 很难被规范化描述）。 */
         TraceLog(LOG_INFO, "UI: sfx %d/%d loaded%s", loaded, SFX_COUNT,
                  emb_any() ? " (embedded)" : "");
+
+        /* BGM：load 失败就静默跳过，不拖累音效。
+         * looping 必须显式打开 —— Music 默认只播一遍，32 秒后游戏就哑了。 */
+        g_bgm = load_music(EMB_BGM, "assets/bgm/main.wav");
+        if (IsMusicValid(g_bgm)) {
+            g_bgm.looping = true;
+            SetMusicVolume(g_bgm, g_bgm_vol);
+            PlayMusicStream(g_bgm);
+            g_bgm_ok = true;
+            TraceLog(LOG_INFO, "UI: bgm %.1fs loop loaded%s", GetMusicTimeLength(g_bgm),
+                     emb_any() ? " (embedded)" : "");
+        } else {
+            TraceLog(LOG_WARNING, "UI: bgm missing, music disabled");
+        }
     }
 
     toast("点击培养皿开始积累 ATP", false, 3.0f);
@@ -628,6 +705,10 @@ void ui_init(void)
 
 void ui_shutdown(void)
 {
+    if (g_bgm_ok) {
+        if (IsMusicValid(g_bgm)) UnloadMusicStream(g_bgm);
+        g_bgm_ok = false;
+    }
     if (g_audio) {
         for (int i = 0; i < SFX_COUNT; ++i)
             if (IsSoundValid(g_sfx[i])) UnloadSound(g_sfx[i]);
@@ -786,6 +867,17 @@ bool ui_update(const GameState *game, GameAction *pending_action)
                 else toast("条件不足：资源不够或前置未满足", true, 2.0f);
             }
         }
+    }
+
+    /* F2 = 静音开关。放在所有界面判断之前：玩家在任何位置想静音都该立刻生效，
+     * 而不是"先关掉弹层才能静音"。
+     * 为什么不是 M：M 已经被"打开突变面板"占用了（见下面主界面的快捷键），
+     * 而字母键 A/V/C/T/E/B 全都有主。F2 是功能键，不会和任何游戏操作撞。
+     * 静音状态下不能再靠 play_sfx 给反馈（它自己会 return），所以用 toast。 */
+    if (input_key_pressed(KEY_F2)) {
+        g_user_mute = !g_user_mute;
+        toast(g_user_mute ? "已静音（F2 键恢复）" : "声音已恢复", false, 1.6f);
+        if (!g_user_mute) play_sfx(SFX_TAB, 1.0f);
     }
 
     /* 键盘快捷键 */
@@ -1053,6 +1145,11 @@ void ui_render(const GameState *game, const ActionResult *last_result)
 
     g_ui.time += dt;
     if (g_ui.toast_t > 0.0f) g_ui.toast_t -= dt;
+
+    /* BGM 先于一切图形：它要按危机状态调整音量/音高，
+     * 而危机状态在这一帧里会被 crisis_watch() 改写，所以放在最前面读的是
+     * 上一帧的结果 —— 差一帧（16ms）在听感上完全不可察。 */
+    bgm_update(game, dt);
 
     /* 采集浮字：1 → 0 走完约 0.7s */
     for (int i = 0; i < 3; ++i) {

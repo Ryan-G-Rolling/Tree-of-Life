@@ -28,10 +28,12 @@ import os
 import random
 import struct
 import sys
+import time
 import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "sfx")
+BGM_OUT = os.path.join(ROOT, "assets", "bgm")
 RATE = 22050
 SEED = 20261130
 
@@ -304,16 +306,83 @@ def sfx_achieve(rng):
 
 
 def sfx_crisis(rng):
-    """危机降临：55→38Hz 下扫 + 噪声冲击，500ms。
+    """危机降临：三段式，1.35s（旧版 0.50s 的两个问题见下）。
 
-    下行低频是"威胁"最直接的听觉编码。tanh 软削波把正弦磨出奇次谐波，
-    在笔记本小喇叭上也能听出"厚"；纯正弦在那种喇叭上会直接消失。
+    旧版是 55→38Hz 下扫 + 一阵噪声。听起来"像被掐了一下"，不像危机：
+      ① 终点 38Hz 在笔记本 / 手机喇叭上几乎不出声（那些喇叭 100Hz 以下
+         就不响应了），危机在最常见的设备上等于没响；
+      ② 单向下扫在听感上表达的是"结束了"，而危机是"开始了"；
+      ③ 没有不协和 —— 而"不安"在听觉上是靠音程关系制造的，不是靠响度。
+
+    新结构按电影音效的经典顺序（撕口 → 吸气 → 撞击 → 余韵）：
+      0.00  高频撕口   2.5–8kHz 带通噪声，0.8ms 起音、32ms 衰减。
+                       先在耳膜上"划一刀"，把注意力从当前操作里拽出来。
+      0.02  上行吸气   300→1000Hz 滑音 + 钟形包络。撞击前的 0.2 秒空档，
+                       这是让"撞击"听起来有重量的关键 —— 没有吸气的撞击只是噪音。
+      0.12  撞击       130→42Hz 指数下扫 + tanh(3.2)。起点抬到 130 而不是旧版的
+                       55：小喇叭要先听见"砰"，再感觉到"沉"。tanh 磨出的奇次谐波
+                       让低频在小喇叭上也有存在感（纯正弦会直接消失）。
+      0.34  不协和余韵 82 与 87Hz 相差 5Hz，产生 5 次/秒的拍频；再叠一个 116Hz
+                       的三全音（增四度）。拍频 + 增四度是"不安"的物理来源，
+                       比任何旋律都直接 —— 人耳对 5Hz 的幅度起伏天生警觉。
+                       整体再乘 8Hz 颤音，像电流不稳、像什么东西在抽搐。
+      全程  次低频     40Hz rumble，小喇叭听不见，戴耳机会感到"地面在低鸣"。
     """
-    sub = apply_env(soft_clip(chirp(55.0, 38.0, 0.50, expo=False), 2.6),
-                    tau_env(n_of(0.50), attack=0.010, tau=0.170))
-    hit = apply_env(gain(lowpass(white(n_of(0.36), rng), 900.0, 2), 0.55),
-                    tau_env(n_of(0.36), attack=0.003, tau=0.085))
-    return ("crisis", stack(sub, hit), 0.62, "危机降临：低频下扫 + 噪声冲击")
+    total = n_of(1.35)
+
+    # ① 撕口：一阶高通 + 一颗下行哨音。
+    #    为什么不做低通：Nyquist 本身就是上限，再套一个 8kHz 低通只会把能量
+    #    再削一半，而白噪声的感知响度取决于 RMS 不是峰值 —— 上一版就是在这里
+    #    输给低频的（实测高频段只占 2% 能量，撕口等于没响）。
+    #    soft_clip 把噪声的尖峰压下来、保住 RMS，免得它在最后的峰值归一化里
+    #    把整段音量吃掉。哨音（3k→1.3k）频谱集中，是"撕裂感"的主干。
+    rip_n = n_of(0.22)
+    rip = soft_clip(gain(highpass(white(rip_n, rng), 2800.0), 1.40), 1.2)
+    rip = stack(rip, gain(chirp(3000.0, 1300.0, 0.22), 0.30))
+    rip = apply_env(gain(rip, 0.55), tau_env(rip_n, attack=0.0008, tau=0.055))
+
+    # ② 吸气：撞击前的空档，钟形包络（峰值在 3/4 处，末尾快速收）
+    sw_n = n_of(0.20)
+    swell = chirp(300.0, 1000.0, 0.20)
+    shape = [(i / sw_n) ** 1.5 * (1.0 - i / sw_n) ** 0.30 for i in range(sw_n)]
+    m = max(shape) or 1.0
+    swell = apply_env(gain(swell, 0.22), [e / m for e in shape])
+
+    # ③ 撞击：基频 130→42Hz，再叠一个八度关系的中频层（260→95Hz）。
+    #    只留次低频的话，小喇叭上只剩"噗"的一声闷响，没有"砰"的实体感。
+    imp_n = n_of(0.52)
+    impact = soft_clip(chirp(130.0, 42.0, 0.52), 3.2)
+    impact = stack(impact, gain(chirp(260.0, 95.0, 0.52), 0.35))
+    impact = apply_env(gain(impact, 0.85), tau_env(imp_n, attack=0.004, tau=0.200))
+
+    # ④ 不协和余韵：搬到中频，因为拍频必须"被听见"才起作用。
+    #    上一版用的是 82/87Hz —— 5Hz 拍频确实做出来了，但那两个音在笔记本
+    #    喇叭上几乎不出声，等于白做。330 与 337 相差 7Hz 落在中频，7 次/秒的
+    #    起伏是能明确感知的"抖"；466 是 330 的三全音，最不协和的音程；
+    #    82Hz 留作底，戴耳机的人会感到它在胸口。
+    dis_n = n_of(1.00)
+    diss = stack(sine(330.0, 1.00),
+                 gain(sine(337.0, 1.00), 0.90),
+                 gain(sine(466.0, 1.00), 0.45),
+                 gain(sine(82.0, 1.00), 0.55))
+    trem = [1.0 + 0.30 * math.sin(2.0 * math.pi * 8.0 * i / RATE) for i in range(dis_n)]
+    diss = apply_env(gain([diss[i] * trem[i] for i in range(dis_n)], 0.42),
+                     tau_env(dis_n, attack=0.030, tau=0.480))
+
+    # ⑤ 次低频 rumble：从撞击之后才起来（0.14s 起）。
+    #    上一版从 0 秒就在爬升，把"吸气 → 撞击"的对比抹平了：
+    #    实测 0.10s 处的低频已经有 26%，撞击听起来就不像撞击。
+    rum_n = n_of(1.21)
+    rumble = apply_env(gain(soft_clip(sine(40.0, 1.21), 1.8), 0.09),
+                       tau_env(rum_n, attack=0.080, tau=0.680))
+
+    buf = [0.0] * total
+    place(buf, rip, 0.000)
+    place(buf, swell, 0.020)
+    place(buf, impact, 0.120)
+    place(buf, diss, 0.340)
+    place(buf, rumble, 0.140)
+    return ("crisis", buf, 0.68, "危机降临：撕口 + 130→42Hz 撞击 + 7Hz 拍频余韵")
 
 
 def sfx_era(rng):
@@ -384,6 +453,140 @@ NEW_BUILDERS = [
 ]
 
 
+# ================================================================ 背景音乐
+#
+# 为什么要单独一个文件、而不是把音乐塞进 sfx 表：sfx 是一次性 Sound，
+# 播完就没了；BGM 要循环，用 raylib 的 Music 流式播放（LoadMusicStreamFromMemory），
+# 内存里只留一份 PCM，播放时按缓冲区取。
+#
+# ---- 无缝循环怎么做到的（这是整段代码里唯一的硬约束）----
+# 循环接缝"咔哒"一声，是程序化 BGM 最容易翻车的地方，也是最难自查的地方。
+# 根治办法不是事后淡入淡出（那会在接缝处留一段音量凹陷），而是让信号本身
+# 在接缝处**恰好回到初值**：
+#   所有振荡器频率取整数 Hz，循环长度取整数秒 L=32
+#   ⇒ 每个分量的相位 = 2π·f·L 是 2π 的整数倍 ⇒ t=L 与 t=0 完全重合。
+# 所以下面的频率全部是整数（220 / 262 / 294 …），不用 261.63 这种
+# 12 平均律的精确值（偏差 4 音分，人耳听不出来，但会毁掉循环）。
+# 同理，LFO 周期必须能整除 32 秒（用 32 / 16 / 8），交叉淡化也按 4 个 8 秒块
+# 环绕处理 —— 第 3 块淡出时绕回开头接第 0 块的淡入。
+#
+# ---- 音乐上的选择 ----
+# A 小调五声音阶（A C D E G），不用导音，没有"要解决"的倾向，适合长时间循环。
+# 和声走 Am - F - C - G，是最温和的循环进行；上层音色块每 8 秒换一次，
+# 用等功率交叉淡化（sin/cos），不相关信号相加时总功率恒定，不会在换和弦时
+# 出现音量凹陷。
+
+BGM_LEN  = 32.0     # 循环长度（秒）——必须整数
+BGM_SEG  = 8.0      # 每块和弦时长
+BGM_FADE = 1.6      # 交叉淡化时长
+
+# (低音, [上层音])；全部整数 Hz，且都落在 A 小调自然音阶内
+BGM_CHORDS = [
+    (110, (220, 262, 330)),   # Am : A2 / A3 C4 E4
+    (175, (175, 220, 262)),   # F  : F3 / F3 A3 C4
+    (131, (196, 262, 330)),   # C  : C3 / G3 C4 E4
+    (196, (196, 247, 294)),   # G  : G3 / G3 B3 D4
+]
+
+# 拨弦：稀疏的记忆点。间隔 1.4–3.9 秒，太密会抢注意力（这是背景）。
+# 最后一个必须早于 32 - 3.5，否则尾音会被循环点切断。
+BGM_PLUCKS = [
+    (0.60, 440), (2.20, 523), (3.40, 659), (5.00, 587),
+    (8.90, 440), (10.50, 392), (11.90, 523),
+    (17.20, 440), (18.60, 587), (20.00, 659),
+    (24.50, 392), (26.10, 440), (27.40, 523), (28.50, 659),
+]
+
+# 气泡：培养皿的"水感"。噪声不满足整数周期条件，所以每个都必须
+# 在循环点之前完全衰减到零 —— 全部安排在 30 秒前。
+BGM_BUBBLES = [(4.10, 0.18), (13.30, 0.16), (21.70, 0.20), (29.90, 0.14)]
+
+
+def place_loop(dst, src, at_s):
+    """环绕叠加：越过结尾的部分绕回开头。交叉淡化块跨越循环点时要靠它。"""
+    n = len(dst)
+    off = int(round(at_s * RATE))
+    for i, v in enumerate(src):
+        dst[(off + i) % n] += v
+    return dst
+
+
+def render_bgm():
+    n = n_of(BGM_LEN)
+    out = [0.0] * n
+
+    # ---- 持续层：次低音 + 高位空气，全程不变（所以能直接逐样本算）----
+    # 55Hz 是整段的"地基"，82Hz 给它一点厚度；两个 LFO 周期分别是 32s 与 16s，
+    # 都能整除循环长度。
+    # 地基音量刻意压到 0.13：上一版是 0.22，实测它把四个和弦的低音全盖住了 ——
+    # 32 秒里只剩一个嗡嗡的 55Hz，Am-F-C-G 的进行听不出来，音乐退化成氛围噪音。
+    # 有和声走向才叫 BGM，没有就只是"一段低频"。
+    for i in range(n):
+        t = i / RATE
+        sub = math.sin(2 * math.pi * 55.0 * t) * (0.85 + 0.15 * math.sin(2 * math.pi * t / 32.0))
+        sub += 0.35 * math.sin(2 * math.pi * 82.0 * t)
+        air = 0.055 * math.sin(2 * math.pi * 659.0 * t) * (0.7 + 0.3 * math.sin(2 * math.pi * t / 8.0))
+        air += 0.040 * math.sin(2 * math.pi * 784.0 * t) * (0.7 + 0.3 * math.cos(2 * math.pi * t / 8.0))
+        out[i] = sub * 0.13 + air
+
+    # ---- 和声块：每块单独渲染后环绕叠加（块与块之间有交叉淡化）----
+    span = BGM_SEG + BGM_FADE
+    span_n = n_of(span)
+    fade_n = n_of(BGM_FADE)
+    for ci, (root, notes) in enumerate(BGM_CHORDS):
+        start = ci * BGM_SEG - BGM_FADE * 0.5
+        buf = [0.0] * span_n
+        # 上层三个音：每个都用一对相差 0.0625Hz 的振荡器，拍频周期 16 秒，
+        # 听感上像 "弦在慢慢呼吸"，比单个静态正弦活得多。
+        for ni, f in enumerate(notes):
+            det = 0.0625          # 失谐量 = 2/32 Hz：拍频周期 16s，整除循环
+            ph = ni * 0.9 + ci * 0.4
+            for i in range(span_n):
+                t = start + i / RATE
+                v = math.sin(2 * math.pi * f * t) + math.sin(2 * math.pi * (f + det) * t)
+                buf[i] += 0.040 * v * (0.60 + 0.40 * math.sin(2 * math.pi * 2.0 * t / BGM_LEN + ph))
+        # 低音单独一层：单振荡器（不和自己拍），音量压过 sub 地基 ——
+        # 它是四个和弦之间唯一能分辨的东西，弱了就听不出进行。
+        for i in range(span_n):
+            buf[i] += 0.130 * math.sin(2 * math.pi * root * (start + i / RATE))
+        # 等功率交叉淡化：sin/cos 互补，a²+b²=1
+        for i in range(span_n):
+            if i < fade_n:
+                g = math.sin(0.5 * math.pi * i / fade_n)
+            elif i >= span_n - fade_n:
+                g = math.cos(0.5 * math.pi * (i - (span_n - fade_n)) / fade_n)
+            else:
+                g = 1.0
+            buf[i] *= g
+        place_loop(out, buf, start)
+
+    # ---- 拨弦：指数衰减，起音留 6ms 防止"哒" ----
+    for at, f in BGM_PLUCKS:
+        d = 3.4
+        voice = stack(sine(f, d), gain(sine(f * 2.0, d), 0.26), gain(sine(f * 3.0, d), 0.09))
+        voice = apply_env(gain(voice, 0.30), tau_env(n_of(d), attack=0.006, tau=0.42))
+        place_loop(out, voice, at)
+
+    # ---- 气泡：带通噪声 + 一颗短正弦，衰减极快 ----
+    rng = random.Random(SEED + 991)
+    for at, d in BGM_BUBBLES:
+        m = n_of(d)
+        bub = apply_env(gain(bandpass(white(m, rng), 800.0, 2600.0), 0.34),
+                        tau_env(m, attack=0.002, tau=0.026))
+        bub = stack(bub, apply_env(gain(sine(1400.0, d), 0.42),
+                                   tau_env(m, attack=0.001, tau=0.018)))
+        place_loop(out, bub, at)
+
+    # ---- 收尾：去直流 + 归一化。**不做首尾淡出**，那是音效的做法，
+    # 用在循环音乐上会在接缝处留一段音量凹陷。无缝靠整数周期保证。----
+    mean = sum(out) / len(out)
+    out = [x - mean for x in out]
+    peak = max(abs(x) for x in out)
+    if peak > 1e-9:
+        out = [x * (0.80 / peak) for x in out]
+    return out
+
+
 def wav_bytes(samples):
     return len(samples) * 2 + 44
 
@@ -429,6 +632,25 @@ def main():
     print("\n共 %d 个音效，约 %.0f KB%s"
           % (len(legacy) + len(NEW_BUILDERS), total / 1024,
              "（--check 未写文件）" if check_only else " → " + OUT))
+
+    # ---- 背景音乐（单独目录，因为它是 Music 流，不是一次性 Sound）----
+    print("\n背景音乐：%.1fs 循环，%d 块和弦" % (BGM_LEN, len(BGM_CHORDS)))
+    print("  块进行：", " - ".join(
+        ["Am", "F", "C", "G"][:len(BGM_CHORDS)]), " ｜ 拨弦 %d 颗，气泡 %d 颗"
+        % (len(BGM_PLUCKS), len(BGM_BUBBLES)))
+    if check_only:
+        # 逐样本合成 32 秒需要几十秒，--check 只是看参数，跳过实际渲染。
+        print("  （--check 跳过渲染）")
+    else:
+        os.makedirs(BGM_OUT, exist_ok=True)
+        t0 = time.time()
+        bgm = render_bgm()
+        path = os.path.join(BGM_OUT, "main.wav")
+        write_wav(path, bgm)
+        seam = abs(bgm[0] - bgm[-1])
+        print("  main      %5.2fs  peak=%.2f  %8d 字节  接缝差 %.4f  合成 %.1fs  → %s"
+              % (len(bgm) / RATE, max(abs(x) for x in bgm), wav_bytes(bgm), seam,
+                 time.time() - t0, path))
 
 
 if __name__ == "__main__":

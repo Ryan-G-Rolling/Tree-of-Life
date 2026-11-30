@@ -41,8 +41,9 @@ MORPH_EMB_OBJS  := $(addprefix $(EMB_DIR)/morph_,$(addsuffix .o,$(MORPH_EMB_NAME
 # 顺序必须与 include/embedded.h 的 EmbId 及 src/embedded.c 的两个数组一致。
 SFX_NAMES   := click buy evolve hover tab open close deny achieve crisis era reward speciate mutate
 SFX_EMB_OBJS := $(addprefix $(EMB_DIR)/,$(addsuffix .o,$(SFX_NAMES)))
+BGM_EMB_OBJS := $(EMB_DIR)/bgm_main.o
 EMB_OBJS   := $(EMB_DIR)/font.o $(EMB_DIR)/nebula.o $(EMB_DIR)/specimen.o \
-              $(SFX_EMB_OBJS) \
+              $(SFX_EMB_OBJS) $(BGM_EMB_OBJS) \
               $(MORPH_EMB_OBJS)
 EMB_OBJCOPY = objcopy -I binary -O pe-x86-64 -B i386:x86-64
 DIST_LDFLAGS = -static -static-libgcc
@@ -188,6 +189,14 @@ $(EMB_DIR)/$(1).o: assets/sfx/$(1).wav
 	$$(call CDDIR,$$(EMB_DIR)) && $$(EMB_OBJCOPY) $(1).wav $(1).o
 endef
 $(foreach s,$(SFX_NAMES),$(eval $(call SFX_EMB_RULE,$(s))))
+
+# BGM 来自 assets/bgm/，但符号名必须稳定成 _binary_bgm_main_wav_start，
+# 所以拷进 build/emb/ 时加一个 bgm_ 前缀（否则直接是 _binary_main_wav_start，
+# 和将来可能出现的 assets/sfx/main.wav 撞名）。
+$(EMB_DIR)/bgm_main.o: assets/bgm/main.wav
+	@$(call MKDIR_P,$(EMB_DIR))
+	$(EMB_COPY) $< $(EMB_DIR)/bgm_main.wav
+	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) bgm_main.wav bgm_main.o
 
 # 形态族插画：objcopy 的符号从短文件名生成（morph_coccus.png →
 # _binary_morph_coccus_png_start），与 embedded.c 的声明一一对应。
