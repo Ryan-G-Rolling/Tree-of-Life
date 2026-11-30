@@ -1,14 +1,14 @@
-﻿"""Generate observed.csv + assets/acceptance.js from raw CSVs.
+﻿"""Generate observed.csv + build/reports/acceptance.json from raw CSVs.
 
 v7 P1-1:
   build/design.csv   手写目标（min,max）；改动会产生新的 design.lock 不匹配
   build/design.lock  目标指纹；不匹配时所有状态强制为「目标已变更」
   build/observed.csv 每次运行自动生成的实测值
-  assets/acceptance.js  target 来自 design.csv，actual 来自 observed.csv
+  build/reports/acceptance.json  target 来自 design.csv，actual 来自 observed.csv
 
 Usage:
-  python build/make_report_table.py            # 生成实测与验收表
-  python build/make_report_table.py --lock     # 接受当前 design.csv 为新基线
+  python tools/reports/make_report_table.py            # 生成实测与验收表
+  python tools/reports/make_report_table.py --lock     # 接受当前 design.csv 为新基线
 """
 
 import hashlib
@@ -19,14 +19,15 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "..", "tree-of-life-b", "assets", "acceptance.js")
+REPORT_DIR = os.environ.get("TOL_REPORT_DIR", os.path.join(HERE, "..", "..", "build", "reports"))
+OUT = os.path.join(REPORT_DIR, "acceptance.json")
 DESIGN = os.path.join(HERE, "design.csv")
 LOCK = os.path.join(HERE, "design.lock")
-OBSERVED = os.path.join(HERE, "observed.csv")
+OBSERVED = os.environ.get("TOL_OBSERVED_PATH", os.path.join(HERE, "observed.csv"))
 
-B2 = "batch2_scan_round15.csv"
-B3 = "batch3_scan_round15.csv"
-B3X = "batch3_explore_round15.csv"
+B2 = "batch2_scan.csv"
+B3 = "batch3_scan.csv"
+B3X = "batch3_explore.csv"
 # v10 P0-26：危机扩到 11 类（新增 14 酸雨 / 15 辐射尘暴 / 16 海洋酸化 / 17 火山冬天）。
 # 旧口径只统计 1–6、13，纪元 2 的池 {6,13,14,15} 与纪元 3 的池 {1,5,16,17}
 # 会被漏掉一半样本，逐类型通过率与“全清率”都失真。
@@ -36,7 +37,7 @@ CRISIS_IDS = set(range(1, 7)) | set(range(13, 33))
 
 
 def rows(name, prefix):
-    path = os.path.join(HERE, name)
+    path = os.path.join(REPORT_DIR, name)
     if not os.path.exists(path):
         raise SystemExit(f"缺少 {name}")
     return [line.strip().split(",") for line in open(path, encoding="utf-8-sig")
@@ -435,7 +436,7 @@ def build_metrics():
         "atp_left_600": (round(atp_left, 0), f"{atp_left/1e4:.0f} 万", f"{B2} 第22列"),
         "content_playable": (1.0, "264 物种（含原始细胞）、282 突变", "test_every_content_playable"),
         "save_bytes": (float(self_test.get("game_state_bytes", 0)),
-                       f"v10，{self_test.get('game_state_bytes', 0)} B", "test_b --json"),
+                       f"v11，{self_test.get('game_state_bytes', 0)} B", "test_b --json"),
         # v14 分位门槛（硬门槛 2/3）：不用“每局都在区间内”，改用中位与 10/90 分位，
         # 因为单局物种数与突变张数在内容变多后天然有分布，卡死区间等于逼着调参。
         "species_median": (float(spc_med), f"中位 {spc_med:.0f} 个（P10 {spc_p10:.0f} / P90 {spc_p90:.0f}）",
@@ -533,6 +534,7 @@ def build_metrics():
 
 
 def main():
+    os.makedirs(REPORT_DIR, exist_ok=True)
     items = load_design()
     metrics = build_metrics()
 
@@ -573,7 +575,7 @@ def main():
     data = {
         "generated_from": [B2, B3, B3X, "ATPSUM", "test_b --json"],
         "design": {"hash": design_hash()[:12], "changed": changed},
-        "mtime": {name: int(os.path.getmtime(os.path.join(HERE, name)))
+        "mtime": {name: int(os.path.getmtime(os.path.join(REPORT_DIR, name)))
                   for name in (B2, B3, B3X)},
         "rows": acceptance,
         "per_type": {"era1": [{"env": k, "rate": v} for k, v in sorted(
@@ -584,9 +586,8 @@ def main():
                         crisis_per_type(B3, 3).items())]},
     }
     with open(OUT, "w", encoding="utf-8") as handle:
-        handle.write("window.ACCEPTANCE = ")
         json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write(";\n")
+        handle.write("\n")
 
     for row in acceptance:
         print(f"{row['status']:6s} {row['item']}: {row['actual']} (目标 {row['target']})")
@@ -604,7 +605,7 @@ def main():
             print(f"  {label}: {metrics[key][1]}")
     if changed:
         print("\n注意：design.csv 与 design.lock 不一致，状态已降级为「目标已变更」。")
-        print("确认新目标后运行：python build/make_report_table.py --lock")
+        print("确认新目标后运行：python tools/reports/make_report_table.py --lock")
 
 
 if __name__ == "__main__":

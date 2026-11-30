@@ -27,7 +27,7 @@ printf 'PASS: 1 内容校验\n'
 printf '\n=== 2 严格编译（-Werror） ===\n'
 mkdir -p build
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -Iinclude -Idata \
-    -o build/demo_oneshot.exe demo/demo_b.c src/evolution.c src/species.c \
+    -o build/demo_oneshot.exe tools/balance_sim.c src/evolution.c src/species.c \
     src/environment.c src/prestige.c src/legacy.c src/buffs.c -lm || { echo "FAIL: 编译"; exit 1; }
 printf 'PASS: 2 严格编译\n'
 

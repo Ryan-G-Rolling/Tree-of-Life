@@ -25,7 +25,7 @@ Step "1 内容校验 11 项" { python tools/validate_content.py }
 Step "2 严格编译（0 warning）" {
     New-Item -ItemType Directory -Force build | Out-Null
     gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -Iinclude -Idata `
-        -o build/demo_oneshot.exe demo/demo_b.c src/evolution.c src/species.c `
+        -o build/demo_oneshot.exe tools/balance_sim.c src/evolution.c src/species.c `
         src/environment.c src/prestige.c src/legacy.c src/buffs.c -lm
 }
 

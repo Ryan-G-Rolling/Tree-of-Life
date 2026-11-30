@@ -36,7 +36,7 @@ WINDRES ?= windres
 # 把 assets/ 里的字体、两张纹理、三个音效用 objcopy 编成 .o 链进 exe，
 # 运行时从内存解码，不需要旁边的 assets/ 目录；再 -static 把 libgcc 也并进去，
 # 结果只有一个依赖系统 DLL（user32/gdi32/opengl32 等）的 TreeOfLife.exe。
-DIST_DIR   := dist
+DIST_DIR   := deliverables
 DIST_EXE   := $(DIST_DIR)/TreeOfLife.exe
 EMB_DIR    := build/emb
 # 19 张形态族插画（第 18 版标本摄影风）也要进单文件 exe，
@@ -162,12 +162,12 @@ test-sanitize: $(SAN_TESTS:%=build/sanitize/%.exe)
 	$(call RUN_EXE,build/sanitize/test_gameplay.exe)
 	$(call RUN_EXE,build/sanitize/test_codex.exe)
 
-build/demo_b.exe: demo/demo_b.c $(B_OBJ)
+build/demo_b.exe: tools/balance_sim.c $(B_OBJ)
 	$(CC) $(TEST_FLAGS) $^ -lm -o $@
 
 demo: build/demo_b.exe
 
-# B 的 1000 种子回归与验收表（写入 tree-of-life-b/assets/）
+# 1000 种子回归，原始批次与 JSON 写入 build/reports，验收摘要更新 observed.csv
 report: build/demo_b.exe build/test_b.exe
 	$(PYTHON) tools/reports/run_report.py
 

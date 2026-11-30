@@ -1584,3 +1584,14 @@ evolve 改成 era）；make test 29 组 130,943 项 + 36 接线 + 集成 + 60 �
 - 交付：覆盖根目录普通程序、dist/TreeOfLife.exe、deliverables/TreeOfLife.exe 和原同名 Tree-of-Life-20261126.zip；压缩包说明改为 GUI 预览版入口，程序逐字节匹配当前构建，15 个音频资源齐全且无用户记录。单文件两份相同，SHA256 3d1acadd5f7bd01d0841316f7f2e3e5ef9cf78f20932fdf3bec1dd61c47cee46。交付截图更新并保留在 deliverables/screens/。
 - 验收边界：本轮是本机隔离目录、二进制资源与音频文件验证，未获得另一台实体电脑，未验证实际扬声器听感；没有将本机结果当作异机验收。游戏规则和存档格式未改，用户原有存档未修改。
 - 收尾：核查 build/ 顶层均为本轮对象、资源中间文件、隔离测试档/截图、打包暂存和日志后，确认绝对路径在工程内并删除；清理本轮 .local/gui-release-build.log，保留既有 .local/deps。最终交付物与根目录图形入口保留，源码/说明/日志在 main 提交并同步，最终状态以 Git 核查为准。
+
+## 2026-11-30 · Codex · 工作区与 GitHub 仓库整理
+
+- 用户授权清理旧文件，保留记录。删除旧版解压试玩目录、两套旧美术原图/备份、历史截图拼版、A–J 概念图、旧网页报告及其字体/脚本、历史轮次生成器、早期 data.zip、IDE 缓存与重复 dist 单文件。删除清单共 144 个旧文件、269,177,710 字节（约 256.7 MiB），其中 89 个原受版本控制；详细路径/数量写入 docs/history/cleanup-2026-11-30.md。
+- 记录保留：WORK_LOG.md、三份设计文档、美术文字说明和 CHANGELOG 原样保留；旧 README 保存到 docs/history/README-development.md，两轮概念提示词保留为 docs/history/ui-concepts-round-1.txt 与 round-2.txt。旧二进制素材可按清理前提交 e7d2e74 从 Git 历史恢复，没有改写或清空提交历史。
+- 当前维护：规则模拟器 demo/demo_b.c 移至 tools/balance_sim.c，Makefile 与两份 oneshot 脚本同步引用；保留当前测试、生成器、验收 design.csv/design.lock/observed.csv 及维护工具。删去旧网页依赖，报告流水线改为输出 build/reports 下的原始 CSV 和 acceptance.json；默认仍为 1000 种子，新增环境变量可将冒烟样本和输出与正式验收记录隔离。补充 tools/reports/README.md。根 README 改为当前使用/构建说明，历史开发叙述集中保留在 history。
+- 交付整理：make dist 现在直接生成 deliverables/TreeOfLife.exe，不再另存 dist 副本；当前压缩包由旧日期名改为 Tree-of-Life-0.1.0-win-x64.zip，并以本轮重新编译的普通程序更新包内 EXE。保留根 PlayTreeOfLife.exe、单文件、当前压缩包和 62 张当前截图，补 deliverables/README.txt；根目录开发用 treeoflife.exe 在打包验证后移除，可由 make all 重建。
+- 存档与配置：根 saves/treeoflife-v7.sav、treeoflife-v8.sav 原样保留；本机个人 CLAUDE_DS.md、claude-ds.ps1、.local/claude-ds 及构建依赖 .local/deps 保留，未读取密钥或修改配置；未触碰 Windows 用户目录中的游戏记录。
+- GitHub：fetch 确认 main 无新增远端提交；旧远端分支 b-rules-v8 的 fe25421 是 main 的祖先、没有独有提交，已成功删除远端旧分支，远端只保留 main。当前文件删除、移动和说明更新在 main 提交并推送；最终状态以 Git 核查为准。历史仍保留，因此此轮减小当前文件集，不承诺缩小全部 Git 历史体积。
+- 验证：清理后重新构建 all/dist 与规则模拟器，零编译 warning/error；29 组 130,943 项规则、36 接线、真实集成、60 分钟固定策略、gameplay、codex、点击反馈、布局、15 音频素材和 test-app 全通过，内容校验 11 项通过。报告流水线以三批各 5 种子冒烟成功，JSON 可解析，正式 observed.csv 的 SHA256 前后相同；本轮未重新跑完整 1000 种子。压缩包程序逐字节匹配本轮普通构建，无用户存档混入；图形子系统验证通过。当前单文件 SHA256 2ad20bc75588922bb41d02686ac746bb865d45d723641a2e292d6f0d43287fd4。
+- 收尾：核实并清除本轮 build 对象、报告冒烟数据、测试档及 .local/cleanup-*、report-smoke.log 中间文件，保留最终交付和上述记录。游戏规则、玩法数据、存档格式均未修改。
