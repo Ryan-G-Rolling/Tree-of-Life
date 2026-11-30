@@ -17,9 +17,23 @@ typedef enum {
     EMB_FONT = 0,     /* assets/fonts/ui_zh.ttf */
     EMB_NEBULA,       /* assets/tex/nebula.png   */
     EMB_SPECIMEN,     /* assets/tex/specimen.png */
-    EMB_CLICK,        /* assets/sfx/click.wav    */
-    EMB_BUY,          /* assets/sfx/buy.wav      */
-    EMB_EVOLVE,       /* assets/sfx/evolve.wav   */
+    EMB_CLICK,        /* assets/sfx/click.wav   培养皿采集 */
+    EMB_BUY,          /* assets/sfx/buy.wav     购买 / 消费 */
+    EMB_EVOLVE,       /* assets/sfx/evolve.wav  进化 / 分化 / 纪元 */
+    /* v29 交互音效族：按"发生了什么"分工，而不是所有点击共用 buy。
+     * 新增顺序必须与 src/embedded.c 的 k_start/k_end 数组严格一致 ——
+     * 那里是按位置索引的，错一格就会把 hover 播成危机。 */
+    EMB_HOVER,        /* assets/sfx/hover.wav    悬停（极轻，带节流） */
+    EMB_TAB,          /* assets/sfx/tab.wav      页签 / 视图切换 / 翻页 */
+    EMB_OPEN,         /* assets/sfx/open.wav     打开弹层（上行） */
+    EMB_CLOSE,        /* assets/sfx/close.wav    关闭弹层（下行） */
+    EMB_DENY,         /* assets/sfx/deny.wav     条件不足 / 不可用 */
+    EMB_ACHIEVE,      /* assets/sfx/achieve.wav  成就解锁 */
+    EMB_CRISIS,       /* assets/sfx/crisis.wav   危机降临 */
+    EMB_ERA,          /* assets/sfx/era.wav      纪元推进 / 结算 */
+    EMB_REWARD,       /* assets/sfx/reward.wav   领取奖励 / 增益 */
+    EMB_SPECIATE,     /* assets/sfx/speciate.wav 分化出新物种 */
+    EMB_MUTATE,       /* assets/sfx/mutate.wav   选择突变 */
     /* 19 张形态族插画，顺序必须与 tex.h 的 TexMorph 一致；
      * 用 emb_morph_id() 把形态族号换算成资源 id。 */
     EMB_TEXM_FIRST,

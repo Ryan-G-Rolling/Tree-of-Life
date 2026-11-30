@@ -146,6 +146,8 @@ int main(int argc, char **argv)
 
     ui_set_forced_ss(forced_ss);
     ui_init();
+    /* 截图批处理会连拍 56 帧，每帧都触发音效 —— 静音，否则等于放一段噪声。 */
+    ui_set_muted(shot_mode);
 
     if (shot_mode) {
         capture_screen(&game, "shot_01_main.png");

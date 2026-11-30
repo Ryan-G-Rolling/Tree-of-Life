@@ -25,6 +25,30 @@ extern const unsigned char _binary_buy_wav_start[];
 extern const unsigned char _binary_buy_wav_end[];
 extern const unsigned char _binary_evolve_wav_start[];
 extern const unsigned char _binary_evolve_wav_end[];
+/* v29 交互音效族。名字必须与 Makefile 里 EMbId 的短文件名一致：
+ * objcopy 用输入文件名生成符号（hover.wav → _binary_hover_wav_start）。 */
+extern const unsigned char _binary_hover_wav_start[];
+extern const unsigned char _binary_hover_wav_end[];
+extern const unsigned char _binary_tab_wav_start[];
+extern const unsigned char _binary_tab_wav_end[];
+extern const unsigned char _binary_open_wav_start[];
+extern const unsigned char _binary_open_wav_end[];
+extern const unsigned char _binary_close_wav_start[];
+extern const unsigned char _binary_close_wav_end[];
+extern const unsigned char _binary_deny_wav_start[];
+extern const unsigned char _binary_deny_wav_end[];
+extern const unsigned char _binary_achieve_wav_start[];
+extern const unsigned char _binary_achieve_wav_end[];
+extern const unsigned char _binary_crisis_wav_start[];
+extern const unsigned char _binary_crisis_wav_end[];
+extern const unsigned char _binary_era_wav_start[];
+extern const unsigned char _binary_era_wav_end[];
+extern const unsigned char _binary_reward_wav_start[];
+extern const unsigned char _binary_reward_wav_end[];
+extern const unsigned char _binary_speciate_wav_start[];
+extern const unsigned char _binary_speciate_wav_end[];
+extern const unsigned char _binary_mutate_wav_start[];
+extern const unsigned char _binary_mutate_wav_end[];
 
 /* 19 张形态族插画：objcopy 符号取自 build/emb/ 下的短文件名。
  * 列表顺序必须与 tex.h 的 TexMorph 完全对应。 */
@@ -49,6 +73,17 @@ static const unsigned char *const k_start[EMB_COUNT] = {
     _binary_click_wav_start,
     _binary_buy_wav_start,
     _binary_evolve_wav_start,
+    _binary_hover_wav_start,
+    _binary_tab_wav_start,
+    _binary_open_wav_start,
+    _binary_close_wav_start,
+    _binary_deny_wav_start,
+    _binary_achieve_wav_start,
+    _binary_crisis_wav_start,
+    _binary_era_wav_start,
+    _binary_reward_wav_start,
+    _binary_speciate_wav_start,
+    _binary_mutate_wav_start,
     EMB_MORPH_LIST(EMB_MORPH_START)
 };
 
@@ -59,6 +94,17 @@ static const unsigned char *const k_end[EMB_COUNT] = {
     _binary_click_wav_end,
     _binary_buy_wav_end,
     _binary_evolve_wav_end,
+    _binary_hover_wav_end,
+    _binary_tab_wav_end,
+    _binary_open_wav_end,
+    _binary_close_wav_end,
+    _binary_deny_wav_end,
+    _binary_achieve_wav_end,
+    _binary_crisis_wav_end,
+    _binary_era_wav_end,
+    _binary_reward_wav_end,
+    _binary_speciate_wav_end,
+    _binary_mutate_wav_end,
     EMB_MORPH_LIST(EMB_MORPH_END)
 };
 

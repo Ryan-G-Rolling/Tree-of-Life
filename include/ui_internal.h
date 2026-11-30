@@ -427,5 +427,9 @@ void ui_debug_capture_habitats(const char *path);
 /* 把“按钮 id → GameAction”的映射暴露给自检用 */
 bool ui_debug_map_button(int id, int target, int option, GameAction *out);
 
+/* 把“按钮 id → 音效名”的映射暴露给自检用（返回 "open"/"close"/"buy"…）。
+ * 音效退化不会崩溃，只会让手感变糊，所以只能靠断言守。 */
+const char *ui_debug_sfx_name_for_button(int button_id);
+
 #endif /* UI_INTERNAL_H */
 

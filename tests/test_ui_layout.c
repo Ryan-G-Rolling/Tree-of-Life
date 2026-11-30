@@ -852,6 +852,70 @@ static void test_tree_column_layout(const GameState *game)
     puts("Tree column layout: one column per stage, monotonic x, mode toggle is read-only");
 }
 
+/* 交互音效路由：每个按钮播哪个音。
+ *
+ * 音效退化不是崩溃 —— 是「关闭弹层也响钱币声」这种手感问题，编译器看不出来，
+ * 人耳要玩很久才察觉，玩家也不会为此提 issue。所以在这里钉死三条：
+ *   ① 采集与花费分开；② 打开/关闭成对且方向相反；③ 里程碑不共用 buy。 */
+static bool sfx_name_is(int button, const char *want)
+{
+    const char *got = ui_debug_sfx_name_for_button(button);
+    return got && strcmp(got, want) == 0;
+}
+
+static void test_sfx_routing(void)
+{
+    assert(sfx_name_is(UI_BTN_CLICK, "click"));
+
+    /* 花钱：五个消费入口共用 buy，这是"同一种事给同一种声" */
+    assert(sfx_name_is(UI_BTN_UPGRADE, "buy"));
+    assert(sfx_name_is(UI_BTN_BUY_CAPACITY, "buy"));
+    assert(sfx_name_is(UI_BTN_BUY_RESERVE, "buy"));
+    assert(sfx_name_is(UI_BTN_BUY_LEGACY, "buy"));
+    assert(sfx_name_is(UI_BTN_BUY_INSIGHT, "buy"));
+
+    /* 打开：全部走同一族上行音 */
+    assert(sfx_name_is(UI_BTN_OPEN_SPECIATION, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_CODEX, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_TREE, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_ACHIEVEMENT, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_MUT_LIST, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_MUTATION, "open"));
+    assert(sfx_name_is(UI_BTN_OPEN_END_ERA, "open"));
+    assert(sfx_name_is(UI_BTN_CODEX_ENTRY, "open"));
+
+    /* 关闭：必须和 open 反过来，混用一次就会让玩家"关掉弹层却以为又开了一层" */
+    assert(sfx_name_is(UI_BTN_CLOSE_OVERLAY, "close"));
+    assert(sfx_name_is(UI_BTN_BACKDROP, "close"));
+    assert(sfx_name_is(UI_BTN_CODEX_BACK, "close"));
+    assert(sfx_name_is(UI_BTN_CANCEL_END_ERA, "close"));
+
+    /* 里程碑：各有各的音，不再借 buy 的"叮" */
+    assert(sfx_name_is(UI_BTN_CHOOSE_MUTATION, "mutate"));
+    assert(sfx_name_is(UI_BTN_SPECIATE, "speciate"));
+    assert(sfx_name_is(UI_BTN_COLLECT_BUFF, "reward"));
+    assert(sfx_name_is(UI_BTN_CONFIRM_END_ERA, "evolve"));
+    assert(sfx_name_is(UI_BTN_START_NEW_RUN, "evolve"));
+
+    /* 换看法：页签、翻页、视图切换、复位 */
+    assert(sfx_name_is(UI_BTN_CODEX_TAB, "tab"));
+    assert(sfx_name_is(UI_BTN_STORE_TAB, "tab"));
+    assert(sfx_name_is(UI_BTN_INFO_TAB, "tab"));
+    assert(sfx_name_is(UI_BTN_TREE_MODE, "tab"));
+    assert(sfx_name_is(UI_BTN_TREE_RESET, "tab"));
+    assert(sfx_name_is(UI_BTN_SPECIATION_PAGE, "tab"));
+
+    /* 每个按钮都得落到一个具名音效上。返回 "?" 说明映射漏了一类，
+     * 在游戏里表现为"这个按钮静音"，很难被玩家准确描述。 */
+    for (int i = 1; i < UI_BTN_COUNT; ++i) {
+        const char *n = ui_debug_sfx_name_for_button(i);
+        assert(n && n[0]);
+        assert(strcmp(n, "?") != 0);
+    }
+
+    puts("Sfx routing: click/buy split, open-close paired, milestones off buy");
+}
+
 int main(void)
 {
     GameState game;
@@ -871,6 +935,7 @@ int main(void)
     test_achievement_table();
     test_requested_changes();
     test_tree_column_layout(&game);
+    test_sfx_routing();
     memset(&g_ui, 0, sizeof g_ui);
     g_ui.overlay = UI_OVL_TREE;
     screens_build(&g_ui.layout, &game, &g_ui);

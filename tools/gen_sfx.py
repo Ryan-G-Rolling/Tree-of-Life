@@ -1,18 +1,42 @@
 #!/usr/bin/env python3
-"""生成几个极简音效（纯合成，无外部素材、无版权问题）。
+"""生成游戏内全部音效（纯合成，无外部素材、无版权问题）。
 
-用法：python tools/gen_sfx.py
-输出：assets/sfx/click.wav、buy.wav、evolve.wav（22.05kHz 单声道 16bit）
+用法：
+    python tools/gen_sfx.py            # 写 assets/sfx/*.wav
+    python tools/gen_sfx.py --check    # 只打印时长/峰值，不写文件
+
+输出：22.05kHz 单声道 16bit WAV。
+
+为什么不从素材库找现成 wav：
+  ① 单文件 exe 要求音效能被 objcopy 编进 exe，裸 wav 越小越好；
+  ② 授权来源难交代 —— 合成波形是纯数学产物，没有第三方权利；
+  ③ 参数必须可调：想让危机更闷，改一个 Hz 数重跑即可。
+
+分层设计（听感层面）：
+  · click / buy / evolve 三个是初版就有的，**生成代码一字未动**，
+    玩家已经熟悉这三个音的手感，重做只会让"老玩家"觉得不对劲；
+  · 新增 11 个按交互语义分组，同族共用音色基因（扫频方向、泛音结构、
+    噪声带宽），玩家不用看画面也能分辨"这是打开 / 这是关闭 / 这是拒绝"；
+  · 峰值控制在 0.16–0.62，UI 音效是背景，不该盖过玩家的思考；
+  · 首尾各留 2–4ms 淡入淡出，杜绝爆音 —— 这是合成音效最常见的低级瑕疵。
+
+确定性：random 固定种子，同样的参数每次生成字节一致。否则每跑一次
+make dist 就换一批 wav，仓库里全是无意义的二进制 diff。
 """
 import math
 import os
+import random
 import struct
+import sys
 import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "sfx")
 RATE = 22050
+SEED = 20261130
 
+
+# ---------------------------------------------------------------- 初版工具（勿改）
 
 def write_wav(path, samples):
     with wave.open(path, "wb") as f:
@@ -46,23 +70,365 @@ def mix(a, b, offset):
     return out
 
 
+# ---------------------------------------------------------------- 新音效工具
+
+def n_of(seconds):
+    """秒 → 样本数（至少 1，避免 0 长度数组）。"""
+    return max(1, int(round(seconds * RATE)))
+
+
+def sine(freq, seconds, phase=0.0):
+    n = n_of(seconds)
+    w = 2.0 * math.pi * freq / RATE
+    return [math.sin(w * i + phase) for i in range(n)]
+
+
+def chirp(f0, f1, seconds, expo=True):
+    """扫频。必须做相位累积 —— 直接写 sin(2π f(t)·t) 会让瞬时频率翻倍。
+
+    expo=True 走指数插值，听感上是"均匀"的滑音；线性插值在跨越两个八度时
+    会觉得前半段拖、后半段突然快。
+    """
+    n = n_of(seconds)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        u = i / max(1, n - 1)
+        f = f0 * (f1 / f0) ** u if expo else f0 + (f1 - f0) * u
+        ph += 2.0 * math.pi * f / RATE
+        out[i] = math.sin(ph)
+    return out
+
+
+def white(n, rng):
+    return [rng.uniform(-1.0, 1.0) for _ in range(n)]
+
+
+def lowpass(buf, cutoff_hz, order=1):
+    """一阶低通（可串联多阶）。把白噪声磨成气声 / 纸声 / 闷响。"""
+    a = 1.0 - math.exp(-2.0 * math.pi * cutoff_hz / RATE)
+    out = list(buf)
+    for _ in range(order):
+        y = 0.0
+        for i, x in enumerate(out):
+            y += a * (x - y)
+            out[i] = y
+    return out
+
+
+def highpass(buf, cutoff_hz):
+    a = 1.0 - math.exp(-2.0 * math.pi * cutoff_hz / RATE)
+    y = 0.0
+    out = list(buf)
+    for i, x in enumerate(buf):
+        y += a * (x - y)
+        out[i] = x - y
+    return out
+
+
+def bandpass(buf, lo, hi):
+    return highpass(lowpass(buf, hi, 2), lo)
+
+
+def soft_clip(buf, drive=1.0):
+    """tanh 软削波：给低频加奇次谐波，听起来"厚 / 有压迫感"。
+    超过 1.0 会被 tanh 压回来，所以它同时也是一个安全阀。"""
+    k = math.tanh(drive)
+    return [math.tanh(drive * x) / k for x in buf]
+
+
+def tau_env(n, attack=0.004, tau=0.12):
+    """指数衰减包络：前 attack 秒线性淡入，之后 e^(-t/tau)。
+
+    attack 不能为 0 —— 直接从 0 跳到峰值会有一声"哒"，爆音。
+    """
+    a = max(1, int(attack * RATE))
+    out = [0.0] * n
+    for i in range(n):
+        t = i / RATE
+        e = i / a if i < a else math.exp(-(t - attack) / max(1e-4, tau))
+        out[i] = e
+    return out
+
+
+def reverb(buf, delay_s=0.055, decay=0.30, taps=3):
+    """极简反馈延迟，给钟声 / 琶音一点空间感。
+    不做卷积混响 —— 那是几百行代码换一点点提升，UI 音效不需要。"""
+    n = len(buf)
+    d = n_of(delay_s)
+    out = list(buf)
+    for t in range(1, taps + 1):
+        off = d * t
+        g = decay ** t
+        for i in range(n):
+            if i - off >= 0:
+                out[i] += buf[i - off] * g
+    return out
+
+
+def stack(*layers):
+    """等长对齐后相加；短的自然截断。"""
+    n = max(len(x) for x in layers) if layers else 0
+    out = [0.0] * n
+    for layer in layers:
+        for i, v in enumerate(layer):
+            out[i] += v
+    return out
+
+
+def gain(buf, g):
+    return [x * g for x in buf]
+
+
+def apply_env(buf, env):
+    return [x * env[i] if i < len(env) else 0.0 for i, x in enumerate(buf)]
+
+
+def place(dst, src, at_s):
+    """把 src 叠加到 dst 的 at_s 秒处（琶音 / 多段脉冲用）。"""
+    off = n_of(at_s)
+    need = off + len(src)
+    while len(dst) < need:
+        dst.append(0.0)
+    for i, v in enumerate(src):
+        dst[off + i] += v
+    return dst
+
+
+def finish(buf, peak, fin=0.002, fout=0.004):
+    """归一化到目标峰值，再首尾淡入淡出。"""
+    m = max(abs(x) for x in buf) if buf else 0.0
+    if m > 1e-9:
+        buf = [x * (peak / m) for x in buf]
+    n = len(buf)
+    a = max(1, int(fin * RATE))
+    b = max(1, int(fout * RATE))
+    out = list(buf)
+    for i in range(min(a, n)):
+        out[i] *= i / a
+    for i in range(min(b, n)):
+        out[n - 1 - i] *= i / b
+    return out
+
+
+def fade_out(buf, sec=0.003):
+    """只做尾部收尾。初版三个音效是直接截断的（末尾样本 348/183/77），
+    播放结束时从非零值阶跃到 0，扬声器会"哒"一下。波形主体不动，
+    只把最后 3ms 拉成线性斜坡 —— 听感上没有区别，但去掉了这个尾巴。"""
+    n = len(buf)
+    b = max(1, int(sec * RATE))
+    out = list(buf)
+    for i in range(min(b, n)):
+        out[n - 1 - i] *= i / b
+    return out
+
+
+# ---------------------------------------------------------------- 新增音效
+
+def sfx_hover(rng):
+    """悬停：2.2kHz 一声轻"滴"，50ms，比一次眨眼还短。
+
+    为什么不用更低的频率：低频短音在小喇叭上听不清，反而像电流杂音；
+    2kHz 附近是人耳最敏感的区间，极短极轻也能被感知。
+    """
+    body = stack(sine(2200.0, 0.05), gain(sine(4400.0, 0.05), 0.22))
+    return ("hover", apply_env(body, tau_env(n_of(0.05), attack=0.0015, tau=0.012)),
+            0.16, "悬停按钮：2.2kHz 极短滴声")
+
+
+def sfx_tab(rng):
+    """页签 / 视图切换：一张薄纸翻过去，70ms。
+
+    噪声经 2.5–7kHz 带通 = 纸的"沙"；垫一个 180Hz 短点击 = 手感有落点。
+    """
+    n = n_of(0.07)
+    paper = apply_env(bandpass(white(n, rng), 2500.0, 7000.0),
+                      tau_env(n, attack=0.001, tau=0.016))
+    thump = apply_env(sine(180.0, 0.07), tau_env(n_of(0.07), attack=0.001, tau=0.020))
+    return ("tab", stack(paper, gain(thump, 0.55)), 0.30, "页签切换：带通噪声 + 低频落点")
+
+
+def sfx_open(rng):
+    """打开弹层：240→720Hz 上行扫频 + 一层气声，220ms。
+
+    上行 = "展开 / 进入"，和界面里向上滑入的动画同向。
+    """
+    n = n_of(0.22)
+    body = apply_env(stack(chirp(240.0, 720.0, 0.22), gain(chirp(120.0, 360.0, 0.22), 0.30)),
+                     tau_env(n, attack=0.012, tau=0.11))
+    air = apply_env(gain(lowpass(white(n, rng), 1800.0, 2), 0.18),
+                    tau_env(n, attack=0.030, tau=0.09))
+    return ("open", stack(body, air), 0.34, "打开弹层：上行扫频 + 气声")
+
+
+def sfx_close(rng):
+    """关闭弹层：720→200Hz 下行，比 open 更短更闷，170ms。
+
+    和 open 共用扫频基因、方向相反 —— 玩家听两次就能把两者对上号，
+    不需要任何文字提示。
+    """
+    n = n_of(0.17)
+    body = apply_env(lowpass(chirp(720.0, 200.0, 0.17), 1400.0, 1),
+                     tau_env(n, attack=0.008, tau=0.070))
+    thump = apply_env(sine(150.0, 0.17), tau_env(n, attack=0.004, tau=0.045))
+    return ("close", stack(body, gain(thump, 0.35)), 0.32, "关闭弹层：下行扫频，更闷更短")
+
+
+def sfx_deny(rng):
+    """不可用 / 条件不足：两声闷哼，第二声略低，170ms。
+
+    为什么是"两声"：单声太像普通点击，玩家分不出自己被拒绝了。
+    两声短促下行（150→132Hz）在游戏里几乎约定俗成地表示"不行"。
+    """
+    one = apply_env(stack(sine(150.0, 0.07), gain(sine(300.0, 0.07), 0.25)),
+                    tau_env(n_of(0.07), attack=0.002, tau=0.028))
+    two = apply_env(stack(sine(132.0, 0.09), gain(sine(264.0, 0.09), 0.22)),
+                    tau_env(n_of(0.09), attack=0.002, tau=0.034))
+    return ("deny", soft_clip(place(place([], one, 0.0), two, 0.085), 1.4),
+            0.40, "拒绝：两声下行的闷哼")
+
+
+def sfx_achieve(rng):
+    """成就解锁：E5–G5–B5 三音琶音，700ms。
+
+    大三和弦根音上行听起来"完成、褒奖"。每个音叠 2 次谐波（0.28）和
+    3 次谐波（0.10）—— 只有纯正弦会像测试音，加泛音才有"铃"的质感。
+    """
+    buf = []
+    for i, f in enumerate((659.26, 783.99, 987.77)):
+        voice = stack(sine(f, 0.55), gain(sine(f * 2.0, 0.55), 0.28),
+                      gain(sine(f * 3.0, 0.55), 0.10))
+        voice = apply_env(voice, tau_env(n_of(0.55), attack=0.006, tau=0.170))
+        place(buf, voice, i * 0.085)
+    return ("achieve", reverb(buf, 0.058, 0.30, 3), 0.42, "成就解锁：大三和弦上行琶音")
+
+
+def sfx_crisis(rng):
+    """危机降临：55→38Hz 下扫 + 噪声冲击，500ms。
+
+    下行低频是"威胁"最直接的听觉编码。tanh 软削波把正弦磨出奇次谐波，
+    在笔记本小喇叭上也能听出"厚"；纯正弦在那种喇叭上会直接消失。
+    """
+    sub = apply_env(soft_clip(chirp(55.0, 38.0, 0.50, expo=False), 2.6),
+                    tau_env(n_of(0.50), attack=0.010, tau=0.170))
+    hit = apply_env(gain(lowpass(white(n_of(0.36), rng), 900.0, 2), 0.55),
+                    tau_env(n_of(0.36), attack=0.003, tau=0.085))
+    return ("crisis", stack(sub, hit), 0.62, "危机降临：低频下扫 + 噪声冲击")
+
+
+def sfx_era(rng):
+    """纪元推进 / 结算：110Hz 钟声，1.4s。
+
+    钟的非谐泛音比约 1 : 2.76 : 5.40（不是整数倍），这是金属体振动的物理
+    比例；用 1:2:3 会听成风琴而不是钟。三个分量衰减速度不同，高频先没 ——
+    真实钟声就是这样。
+    """
+    n = n_of(1.40)
+    parts = []
+    for ratio, tau, amp in ((1.00, 0.70, 1.00), (2.76, 0.38, 0.42), (5.40, 0.20, 0.18)):
+        parts.append(apply_env(gain(sine(110.0 * ratio, 1.40), amp),
+                               tau_env(n, attack=0.008, tau=tau)))
+    parts.append(apply_env(gain(sine(165.0, 1.40), 0.22),
+                           tau_env(n, attack=0.020, tau=0.45)))
+    return ("era", reverb(stack(*parts), 0.062, 0.30, 3), 0.45, "纪元推进：非谐泛音钟声")
+
+
+def sfx_reward(rng):
+    """领取奖励 / 增益：A5→E6 两音上行，300ms。
+
+    比 achieve 短、比 hover 实。奖励是高频重复事件（每次领 buff 都响），
+    音色太亮会很快变烦，所以只用两个音、不加混响。
+    """
+    buf = []
+    for i, f in enumerate((880.0, 1318.51)):
+        voice = stack(sine(f, 0.24), gain(sine(f * 3.0, 0.24), 0.18))
+        voice = apply_env(voice, tau_env(n_of(0.24), attack=0.004, tau=0.070))
+        place(buf, voice, i * 0.075)
+    return ("reward", buf, 0.34, "领取奖励：两音上行，短而实")
+
+
+def sfx_speciate(rng):
+    """分化出新物种：330→880Hz 上行 + 尾端一个"啵"，480ms。
+
+    上行代表"长出去了"；尾端气泡（2.1kHz、40ms）是生物感的关键 ——
+    纯扫频像电子界面，加一颗气泡才像培养皿里真的分裂出一个东西。
+    """
+    n = n_of(0.48)
+    body = apply_env(chirp(330.0, 880.0, 0.48), tau_env(n, attack=0.015, tau=0.190))
+    grow = apply_env(gain(lowpass(white(n, rng), 2600.0, 1), 0.13),
+                     tau_env(n, attack=0.060, tau=0.150))
+    bub = apply_env(sine(2100.0, 0.04), tau_env(n_of(0.04), attack=0.001, tau=0.010))
+    return ("speciate", place(stack(body, grow), bub, 0.40), 0.40,
+            "分化新物种：上行扫频 + 气泡")
+
+
+def sfx_mutate(rng):
+    """选择突变：几粒电脉冲 + 180→420Hz 上行底，320ms。
+
+    突变是"基因被改写"，所以用短促噪声粒（噼啪）而不是一个干净的音 ——
+    干净的音会听成"购买成功"，和 buy 撞车。
+    """
+    buf = []
+    for k in range(4):
+        n = n_of(0.012)
+        grain = apply_env(bandpass(white(n, rng), 1200.0, 6000.0),
+                          tau_env(n, attack=0.001, tau=0.004))
+        place(buf, gain(grain, 0.9 - 0.15 * k), 0.02 + k * 0.048)
+    base = apply_env(chirp(180.0, 420.0, 0.26), tau_env(n_of(0.26), attack=0.010, tau=0.100))
+    return ("mutate", stack(buf, gain(base, 0.45)), 0.36, "选择突变：噪声粒 + 上行底音")
+
+
+NEW_BUILDERS = [
+    sfx_hover, sfx_tab, sfx_open, sfx_close, sfx_deny,
+    sfx_achieve, sfx_crisis, sfx_era, sfx_reward, sfx_speciate, sfx_mutate,
+]
+
+
+def wav_bytes(samples):
+    return len(samples) * 2 + 44
+
+
 def main():
+    check_only = "--check" in sys.argv
     os.makedirs(OUT, exist_ok=True)
 
-    write_wav(os.path.join(OUT, "click.wav"), tone(760.0, 0.07, amp=0.22, decay=40.0))
-
-    write_wav(os.path.join(OUT, "buy.wav"),
-              mix(tone(440.0, 0.12, amp=0.26, decay=22.0),
-                  tone(660.0, 0.14, amp=0.22, decay=18.0), int(RATE * 0.07)))
-
+    # ---- 初版三个，波形保持原样，只在末尾加 3ms 收尾（见 fade_out 注释） ----
+    legacy = {
+        "click":  fade_out(tone(760.0, 0.07, amp=0.22, decay=40.0)),
+        "buy":    fade_out(mix(tone(440.0, 0.12, amp=0.26, decay=22.0),
+                               tone(660.0, 0.14, amp=0.22, decay=18.0), int(RATE * 0.07))),
+    }
     evolve = []
     for i, f in enumerate((392.0, 523.25, 659.25, 784.0)):
         evolve = mix(evolve, tone(f, 0.22, amp=0.20, decay=12.0), int(RATE * 0.09 * i))
-    write_wav(os.path.join(OUT, "evolve.wav"), evolve)
+    legacy["evolve"] = fade_out(evolve)
 
-    for name in ("click.wav", "buy.wav", "evolve.wav"):
-        p = os.path.join(OUT, name)
-        print("%-12s %6d bytes" % (name, os.path.getsize(p)))
+    total = 0
+    print("%-10s %6s %6s %8s  %s" % ("name", "dur", "peak", "bytes", "说明"))
+    for name, samples in legacy.items():
+        dur = len(samples) / RATE
+        peak = max(abs(x) for x in samples) if samples else 0.0
+        total += wav_bytes(samples)
+        print("%-10s %5.2fs %6.2f %8d  %s" % (name, dur, peak, wav_bytes(samples),
+                                             "初版波形 + 末尾 3ms 收尾"))
+        if not check_only:
+            write_wav(os.path.join(OUT, name + ".wav"), samples)
+
+    # ---- 新增 11 个 ----
+    for idx, fn in enumerate(NEW_BUILDERS):
+        # 种子必须只由序号决定：Python 的 hash(str) 受 PYTHONHASHSEED 影响，
+        # 每次进程启动都不一样，用它做种会让同一脚本两次跑出不同字节。
+        rng = random.Random(SEED + idx * 7919)
+        name, buf, peak, desc = fn(rng)
+        buf = finish(buf, peak)
+        total += wav_bytes(buf)
+        print("%-10s %5.2fs %6.2f %8d  %s" % (name, len(buf) / RATE, peak, wav_bytes(buf), desc))
+        if not check_only:
+            write_wav(os.path.join(OUT, name + ".wav"), buf)
+
+    print("\n共 %d 个音效，约 %.0f KB%s"
+          % (len(legacy) + len(NEW_BUILDERS), total / 1024,
+             "（--check 未写文件）" if check_only else " → " + OUT))
 
 
 if __name__ == "__main__":

@@ -30,10 +30,53 @@
 UIState g_ui;
 
 static RenderTexture2D g_canvas;
-static Sound g_snd_click = { 0 };
-static Sound g_snd_buy = { 0 };
-static Sound g_snd_evolve = { 0 };
+
+/* ---------------- 交互音效 ----------------
+ * 早先只有 click / buy / evolve 三个，于是"关弹层""切页签""点不动"
+ * 一律播 buy 的钱币声 —— 玩家听到的信息和实际发生的事对不上。
+ * 这一版按"发生了什么"拆开：打开是上行、关闭是下行、拒绝是两声闷哼。
+ * 索引顺序与 k_sfx[] 一一对应，与 EmbId 的顺序无关（表里显式写了资源 id），
+ * 所以中间插一个新音效不会把后面的全错位。 */
+enum {
+    SFX_CLICK = 0, SFX_BUY, SFX_EVOLVE,
+    SFX_HOVER, SFX_TAB, SFX_OPEN, SFX_CLOSE, SFX_DENY,
+    SFX_ACHIEVE, SFX_CRISIS, SFX_ERA, SFX_REWARD, SFX_SPECIATE, SFX_MUTATE,
+    SFX_COUNT
+};
+
+/* vol  = 该音效的基准音量，合成时已经归一化过峰值，这里只做相对微调；
+ * gap  = 同一音效的最短重放间隔（秒）。hover 必须节流，否则鼠标划过
+ *        一排按钮就是"滴滴滴滴"；其余只防同帧重复触发。 */
+static const struct {
+    const char *name;     /* 只用于日志与测试断言，运行时按索引取 */
+    EmbId id;
+    const char *path;
+    float vol;
+    float gap;
+} k_sfx[SFX_COUNT] = {
+    { "click",    EMB_CLICK,    "assets/sfx/click.wav",    1.00f, 0.020f },
+    { "buy",      EMB_BUY,      "assets/sfx/buy.wav",      1.00f, 0.030f },
+    { "evolve",   EMB_EVOLVE,   "assets/sfx/evolve.wav",   1.00f, 0.050f },
+    { "hover",    EMB_HOVER,    "assets/sfx/hover.wav",    0.70f, 0.070f },
+    { "tab",      EMB_TAB,      "assets/sfx/tab.wav",      0.90f, 0.030f },
+    { "open",     EMB_OPEN,     "assets/sfx/open.wav",     0.90f, 0.040f },
+    { "close",    EMB_CLOSE,    "assets/sfx/close.wav",    0.90f, 0.040f },
+    { "deny",     EMB_DENY,     "assets/sfx/deny.wav",     0.95f, 0.120f },
+    { "achieve",  EMB_ACHIEVE,  "assets/sfx/achieve.wav",  1.00f, 0.300f },
+    { "crisis",   EMB_CRISIS,   "assets/sfx/crisis.wav",   1.00f, 0.300f },
+    { "era",      EMB_ERA,      "assets/sfx/era.wav",      1.00f, 0.300f },
+    { "reward",   EMB_REWARD,   "assets/sfx/reward.wav",   0.95f, 0.060f },
+    { "speciate", EMB_SPECIATE, "assets/sfx/speciate.wav", 1.00f, 0.120f },
+    { "mutate",   EMB_MUTATE,   "assets/sfx/mutate.wav",   0.95f, 0.060f },
+};
+
+static Sound g_sfx[SFX_COUNT];
+static float g_sfx_last[SFX_COUNT];   /* 上次播放的时刻（g_ui.time），用于节流 */
 static bool g_audio = false;
+static bool g_muted = false;          /* 截图模式由 main 置位，见 ui_set_muted */
+static int  g_hot_prev = -1;          /* 上一帧的悬停按钮，用于 hover 音只响"进入"那一刻 */
+
+void ui_set_muted(bool muted) { g_muted = muted; }
 
 /* 音效加载：内嵌优先（单文件版），否则退回文件路径。
  * 波形先解到内存再转 Sound，解完立刻 UnloadWave —— 与 LoadSound 内部一致。
@@ -142,9 +185,79 @@ static void toast(const char *text, bool bad, float seconds)
     g_ui.toast_bad = bad;
 }
 
-static void play(Sound s)
+/* 播放一个交互音效。scale 用来临时压低（例如"条件不足"的拒绝声不比正常点击响）。
+ *
+ * 节流：同一个音效在 gap 秒内不重放。这解决两个实际问题 ——
+ *   ① 鼠标横扫一排按钮，hover 会连成一条"滴滴滴"；
+ *   ② 一帧里同时触发两件事（例如分化成功同时解锁成就），两个音叠在一起会削波。
+ * 用 g_ui.time 而不是累计浮点，偏移由渲染帧推进，不受帧率影响。 */
+static void play_sfx(int id, float scale)
 {
-    if (g_audio && IsSoundValid(s)) PlaySound(s);
+    if (!g_audio || g_muted) return;
+    if (id < 0 || id >= SFX_COUNT) return;
+    if (g_sfx_last[id] > 0.0f && g_ui.time - g_sfx_last[id] < k_sfx[id].gap) return;
+    if (!IsSoundValid(g_sfx[id])) return;
+    g_sfx_last[id] = g_ui.time;
+
+    float v = k_sfx[id].vol * scale;
+    if (v > 1.0f) v = 1.0f;
+    if (v <= 0.0f) return;
+    SetSoundVolume(g_sfx[id], v);
+    PlaySound(g_sfx[id]);
+}
+
+/* 按钮 → 音效。分类依据是"这个按钮让玩家感到发生了什么"，
+ * 不是按钮在哪个页面：所以树状/环状切换和页签共用 tab，而"确认转生"
+ * 和"进化"共用 evolve —— 它们都是不可逆的里程碑。 */
+static int sfx_for_button(UiButtonId id)
+{
+    switch (id) {
+    case UI_BTN_CLICK:            return SFX_CLICK;
+
+    /* 花钱 */
+    case UI_BTN_UPGRADE:
+    case UI_BTN_BUY_CAPACITY:
+    case UI_BTN_BUY_RESERVE:
+    case UI_BTN_BUY_LEGACY:
+    case UI_BTN_BUY_INSIGHT:      return SFX_BUY;
+
+    /* 得到一个东西 */
+    case UI_BTN_CHOOSE_MUTATION:  return SFX_MUTATE;
+    case UI_BTN_SPECIATE:         return SFX_SPECIATE;
+    case UI_BTN_COLLECT_BUFF:     return SFX_REWARD;
+
+    /* 打开 / 关闭成对：上行 vs 下行，方向本身就是语义 */
+    case UI_BTN_OPEN_SPECIATION:
+    case UI_BTN_OPEN_CODEX:
+    case UI_BTN_OPEN_TREE:
+    case UI_BTN_OPEN_ACHIEVEMENT:
+    case UI_BTN_OPEN_MUT_LIST:
+    case UI_BTN_OPEN_MUTATION:
+    case UI_BTN_OPEN_END_ERA:
+    case UI_BTN_CODEX_ENTRY:      return SFX_OPEN;
+
+    case UI_BTN_CLOSE_OVERLAY:
+    case UI_BTN_BACKDROP:
+    case UI_BTN_CODEX_BACK:
+    case UI_BTN_CANCEL_END_ERA:   return SFX_CLOSE;
+
+    /* 不可逆的里程碑 */
+    case UI_BTN_CONFIRM_END_ERA:
+    case UI_BTN_START_NEW_RUN:    return SFX_EVOLVE;
+
+    /* 页签、翻页、视图切换、复位、保留亲本 —— 都是"换个看法"，用最轻的纸声 */
+    default:                      return SFX_TAB;
+    }
+}
+
+/* 测试用：返回"这个按钮会播哪个音效"的名字。
+ * 把"映射看起来是对的"变成可回归的断言 —— 音效最典型的退化不是崩塌，
+ * 而是某次重构把「关闭」接回了 buy，玩家听到的是钱币声而不是退出感，
+ * 却没人会为此提 issue。test-layout 的 test_sfx_routing 读这个函数。 */
+const char *ui_debug_sfx_name_for_button(int button_id)
+{
+    int id = sfx_for_button((UiButtonId)button_id);
+    return (id >= 0 && id < SFX_COUNT) ? k_sfx[id].name : "?";
 }
 
 static bool action_needs_game(UiButtonId id)
@@ -403,7 +516,7 @@ static void click_feedback(void)
     g_ui.flash = 0.9f;
     g_ui.press_anim = 1.0f;
     ui_fx_burst((Vector2){ 194.0f, 322.0f }, COL_ATP, 18, 150.0f);
-    play(g_snd_click);
+    play_sfx(SFX_CLICK, 1.0f);
 }
 
 /* ================= 产出曲线采样 / 成就监听 ================= */
@@ -453,7 +566,7 @@ static void check_achievements(const GameState *game)
                 char msg[192];
                 snprintf(msg, sizeof(msg), "成就解锁：%s", ua_achievement_name(i));
                 toast(msg, false, 3.2f);
-                play(g_snd_evolve);
+                play_sfx(SFX_ACHIEVE, 1.0f);
             }
         } else if (!un) {
             g_ui.ach_seen[i] = 0;
@@ -491,10 +604,23 @@ void ui_init(void)
     canvas_ensure(compute_ss());
 
     if (IsAudioDeviceReady()) {
-        g_snd_click  = load_sound(EMB_CLICK,  "assets/sfx/click.wav");
-        g_snd_buy    = load_sound(EMB_BUY,    "assets/sfx/buy.wav");
-        g_snd_evolve = load_sound(EMB_EVOLVE, "assets/sfx/evolve.wav");
-        g_audio = IsSoundValid(g_snd_click);
+        /* 音效：逐个独立加载，缺一个不影响其余。
+         * g_audio 只要**任意一个**加载成功就为真 —— 拿某一个（比如 click）
+         * 当总开关的话，它单独缺失就会把整套静掉，而玩家只会以为"音效坏了"。 */
+        int loaded = 0;
+        for (int i = 0; i < SFX_COUNT; ++i) {
+            g_sfx[i] = load_sound(k_sfx[i].id, k_sfx[i].path);
+            g_sfx_last[i] = -100.0f;   /* 负值 = 从未播过，首次不受 gap 限制 */
+            if (IsSoundValid(g_sfx[i])) {
+                SetSoundVolume(g_sfx[i], k_sfx[i].vol);
+                g_audio = true;
+                ++loaded;
+            }
+        }
+        /* 一行可核对的总数：单文件版掉任何一个 wav 都会在这里露出来，
+         * 而不是等玩家发现"某个操作没声音"（那种 bug 很难被规范化描述）。 */
+        TraceLog(LOG_INFO, "UI: sfx %d/%d loaded%s", loaded, SFX_COUNT,
+                 emb_any() ? " (embedded)" : "");
     }
 
     toast("点击培养皿开始积累 ATP", false, 3.0f);
@@ -503,9 +629,8 @@ void ui_init(void)
 void ui_shutdown(void)
 {
     if (g_audio) {
-        if (IsSoundValid(g_snd_click)) UnloadSound(g_snd_click);
-        if (IsSoundValid(g_snd_buy)) UnloadSound(g_snd_buy);
-        if (IsSoundValid(g_snd_evolve)) UnloadSound(g_snd_evolve);
+        for (int i = 0; i < SFX_COUNT; ++i)
+            if (IsSoundValid(g_sfx[i])) UnloadSound(g_sfx[i]);
     }
     atm_shutdown();
     if (IsRenderTextureValid(g_canvas)) UnloadRenderTexture(g_canvas);
@@ -538,7 +663,7 @@ static void fire(int index, const GameState *game, GameAction *out, bool *has_ac
     }
 
     if (b->id == UI_BTN_CLICK) click_feedback();
-    else play(g_snd_buy);
+    else play_sfx(sfx_for_button(b->id), 1.0f);
 }
 
 bool ui_update(const GameState *game, GameAction *pending_action)
@@ -570,6 +695,20 @@ bool ui_update(const GameState *game, GameAction *pending_action)
 
     screens_build(&g_ui.layout, game, &g_ui);
     g_ui.hot = input_hit_topmost(&g_ui.layout, &g_ui);
+
+    /* 悬停音：只在指针**进入**一个可用按钮的那一帧响，不是每帧。
+     * 排除培养皿（它有自己的采集反馈，悬停也响会掩盖点击）、星图节点与空白区
+     * （划一圈会密密麻麻）、遮罩（它只用来点空白关闭，没有"悬停"语义）。 */
+    if (g_ui.hot != g_hot_prev) {
+        if (g_ui.hot >= 0) {
+            const UiButton *hb = &g_ui.layout.items[g_ui.hot];
+            if (hb->enabled && hb->id != UI_BTN_NONE && hb->id != UI_BTN_BACKDROP
+                && hb->id != UI_BTN_CLICK && hb->id != UI_BTN_TREE_NODE
+                && hb->id != UI_BTN_TREE_SKY)
+                play_sfx(SFX_HOVER, 1.0f);
+        }
+        g_hot_prev = g_ui.hot;
+    }
 
     /* ---- 滚轮：星图缩放（以鼠标为锚点，指到哪个节点放大后它还在指针下） ---- */
     if (g_ui.overlay == UI_OVL_TREE) {
@@ -637,6 +776,9 @@ bool ui_update(const GameState *game, GameAction *pending_action)
             if (b->enabled) {
                 fire(g_ui.hot, game, pending_action, &has_action);
             } else {
+                /* 点了但不可用：规则层还没经过，所以这里直接拒绝；
+                 * 已经过了规则层才被拒的情况在 ui_notify_result 的失败分支里补。 */
+                play_sfx(SFX_DENY, 0.85f);
                 if (b->id == UI_BTN_CODEX_ENTRY)
                     toast("尚未发现该条目，继续探索后收录", false, 2.0f);
                 else if (b->id == UI_BTN_CODEX_PAGE)
@@ -648,10 +790,11 @@ bool ui_update(const GameState *game, GameAction *pending_action)
 
     /* 键盘快捷键 */
     if (g_ui.overlay != UI_OVL_NONE) {
-        if (input_key_pressed(KEY_ESCAPE)) ui_dismiss_overlay();
+        if (input_key_pressed(KEY_ESCAPE)) { play_sfx(SFX_CLOSE, 1.0f); ui_dismiss_overlay(); }
         else if (g_ui.overlay == UI_OVL_TREE && input_key_pressed(KEY_L)) {
             g_ui.tree_mode = g_ui.tree_mode ? 0 : 1;
             screens_tree_focus(game, &g_ui.tree_zoom, &g_ui.tree_pan_x, &g_ui.tree_pan_y);
+            play_sfx(SFX_TAB, 1.0f);
         }
     } else if (g_ui.screen == UI_SCREEN_MAIN) {
         if (input_key_pressed(KEY_SPACE)) {
@@ -668,7 +811,7 @@ bool ui_update(const GameState *game, GameAction *pending_action)
                 if (b->id == UI_BTN_UPGRADE && b->target_id == up && b->enabled && pending_action) {
                     fill_action(b, pending_action);
                     has_action = true;
-                    play(g_snd_buy);
+                    play_sfx(SFX_BUY, 1.0f);
                     break;
                 }
             }
@@ -698,21 +841,26 @@ bool ui_update(const GameState *game, GameAction *pending_action)
         if (input_key_pressed(KEY_T)) {
             g_ui.overlay = UI_OVL_TREE;
             g_ui.ovl_t = 0.0f;
+            play_sfx(SFX_OPEN, 1.0f);
         }
         if (input_key_pressed(KEY_C)) {
             g_ui.overlay = UI_OVL_CODEX;
             g_ui.ovl_t = 0.0f;
+            play_sfx(SFX_OPEN, 1.0f);
         }
         if (input_key_pressed(KEY_V)) {
             g_ui.overlay = UI_OVL_MUT_LIST;
             g_ui.ovl_t = 0.0f;
+            play_sfx(SFX_OPEN, 1.0f);
         }
         if (input_key_pressed(KEY_A)) {
             g_ui.overlay = UI_OVL_ACHIEVEMENT;
             g_ui.ovl_t = 0.0f;
+            play_sfx(SFX_OPEN, 1.0f);
         }
         if (input_key_pressed(KEY_TAB)) {
             g_ui.store_tab = g_ui.store_tab ? 0 : 1;
+            play_sfx(SFX_TAB, 1.0f);
         }
     }
 
@@ -759,14 +907,14 @@ void ui_notify_result(const GameState *game, GameAction action, ActionResult res
             const char *name = ua_mutation_name(result.affected_id);
             snprintf(msg, sizeof(msg), "获得突变：%s", name);
             toast(msg, false, 2.6f);
-            play(g_snd_evolve);
+            play_sfx(SFX_MUTATE, 1.0f);
             break;
         }
         case ACTION_SPECIATE: {
             const char *name = ua_species_name(result.affected_id);
             snprintf(msg, sizeof(msg), "分化成功：%s", name);
             toast(msg, false, 2.6f);
-            play(g_snd_evolve);
+            play_sfx(SFX_SPECIATE, 1.0f);
             break;
         }
         case ACTION_OPEN_END_ERA:
@@ -780,7 +928,7 @@ void ui_notify_result(const GameState *game, GameAction action, ActionResult res
             ui_fmt_num(a, num, (int)sizeof(num));
             snprintf(msg, sizeof(msg), "结算完成：+%s EP", num);
             toast(msg, false, 3.0f);
-            play(g_snd_evolve);
+            play_sfx(SFX_ERA, 1.0f);
             break;
         }
         case ACTION_BUY_LEGACY: {
@@ -798,6 +946,9 @@ void ui_notify_result(const GameState *game, GameAction action, ActionResult res
         return;
     }
 
+    /* 规则层拒绝：资源不足 / 前置未满足 / 已满级。
+     * 前面按下时已经播过"按下"音，这里补一声闷哼，听感上是"叮——不行"。 */
+    play_sfx(SFX_DENY, 1.0f);
     switch (result.code) {
     case ACTION_INVALID_PHASE:       toast("当前阶段不能执行该操作", true, 2.0f); break;
     case ACTION_INVALID_TARGET:      toast("目标无效", true, 2.0f); break;
@@ -892,7 +1043,7 @@ static void crisis_watch(const GameState *game)
     char msg[96];
     snprintf(msg, sizeof(msg), "危机：%s", ua_environment_name(env));
     toast(msg, true, 3.0f);
-    play(g_snd_evolve);
+    play_sfx(SFX_CRISIS, 1.0f);
 }
 
 void ui_render(const GameState *game, const ActionResult *last_result)

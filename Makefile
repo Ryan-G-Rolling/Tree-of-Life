@@ -37,8 +37,12 @@ EMB_DIR    := build/emb
 MORPH_EMB_NAMES := coccus rod eukaryote colony tissue symbio neural techno \
                    diatom ciliate amoeba filament spiral fish jelly fern fungus coral hive
 MORPH_EMB_OBJS  := $(addprefix $(EMB_DIR)/morph_,$(addsuffix .o,$(MORPH_EMB_NAMES)))
+# 音效清单：objcopy 符号名由短文件名生成（hover.wav → _binary_hover_wav_start），
+# 顺序必须与 include/embedded.h 的 EmbId 及 src/embedded.c 的两个数组一致。
+SFX_NAMES   := click buy evolve hover tab open close deny achieve crisis era reward speciate mutate
+SFX_EMB_OBJS := $(addprefix $(EMB_DIR)/,$(addsuffix .o,$(SFX_NAMES)))
 EMB_OBJS   := $(EMB_DIR)/font.o $(EMB_DIR)/nebula.o $(EMB_DIR)/specimen.o \
-              $(EMB_DIR)/click.o $(EMB_DIR)/buy.o $(EMB_DIR)/evolve.o \
+              $(SFX_EMB_OBJS) \
               $(MORPH_EMB_OBJS)
 EMB_OBJCOPY = objcopy -I binary -O pe-x86-64 -B i386:x86-64
 DIST_LDFLAGS = -static -static-libgcc
@@ -78,7 +82,7 @@ EMB_COPY = cp -f
 CDDIR    = cd $(1)
 endif
 
-.PHONY: all clean glyphs run shot test dist report
+.PHONY: all clean glyphs run shot test dist report test-sfx test-layout
 
 PYTHON ?= python
 
@@ -175,20 +179,15 @@ $(EMB_DIR)/specimen.o: assets/tex/specimen.png
 	$(EMB_COPY) $< $(EMB_DIR)/specimen.png
 	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) specimen.png specimen.o
 
-$(EMB_DIR)/click.o: assets/sfx/click.wav
-	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/click.wav
-	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) click.wav click.o
-
-$(EMB_DIR)/buy.o: assets/sfx/buy.wav
-	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/buy.wav
-	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) buy.wav buy.o
-
-$(EMB_DIR)/evolve.o: assets/sfx/evolve.wav
-	@$(call MKDIR_P,$(EMB_DIR))
-	$(EMB_COPY) $< $(EMB_DIR)/evolve.wav
-	$(call CDDIR,$(EMB_DIR)) && $(EMB_OBJCOPY) evolve.wav evolve.o
+# 音效：一张清单驱动 14 条规则（以前 click/buy/evolve 三段是手抄的，
+# 加到第 4 个开始就是纯复制粘贴 —— 漏一段的表现是链接期找不到 _binary_*_wav_start）
+define SFX_EMB_RULE
+$(EMB_DIR)/$(1).o: assets/sfx/$(1).wav
+	@$$(call MKDIR_P,$$(EMB_DIR))
+	$$(EMB_COPY) $$< $$(EMB_DIR)/$(1).wav
+	$$(call CDDIR,$$(EMB_DIR)) && $$(EMB_OBJCOPY) $(1).wav $(1).o
+endef
+$(foreach s,$(SFX_NAMES),$(eval $(call SFX_EMB_RULE,$(s))))
 
 # 形态族插画：objcopy 的符号从短文件名生成（morph_coccus.png →
 # _binary_morph_coccus_png_start），与 embedded.c 的声明一一对应。
@@ -222,6 +221,14 @@ build/test_click_feedback.exe: tests/test_click_feedback.c $(filter-out build/sr
 .PHONY: test-ui
 test-ui: build/test_click_feedback.exe
 	$(call RUN_EXE,build/test_click_feedback.exe)
+
+# 音效体检：格式 / 时长 / 静音 / 削波 / 首尾淡入。不需要音频设备，
+# 但要走 raylib 的 LoadWave，所以和 test-ui 一样链 $(LIBS)。
+build/test_sfx.exe: tests/test_sfx.c
+	$(CC) $(TEST_FLAGS) $< -o $@ $(LIBS)
+
+test-sfx: build/test_sfx.exe
+	$(call RUN_EXE,build/test_sfx.exe)
 
 # Only reachable production layout sections are linked.
 # PE/MinGW retains drawing references that ELF --gc-sections can discard.
