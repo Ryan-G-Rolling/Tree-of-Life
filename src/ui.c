@@ -64,9 +64,9 @@ static const struct {
     { "deny",     EMB_DENY,     "assets/sfx/deny.wav",     0.95f, 0.120f },
     { "achieve",  EMB_ACHIEVE,  "assets/sfx/achieve.wav",  1.00f, 0.300f },
     { "crisis",   EMB_CRISIS,   "assets/sfx/crisis.wav",   1.00f, 0.300f },
-    { "era",      EMB_ERA,      "assets/sfx/era.wav",      1.00f, 0.300f },
+    { "era",      EMB_ERA,      "assets/sfx/era.wav",      1.00f, 1.500f },  /* 2.2s 长音，间隔要跟上 */
     { "reward",   EMB_REWARD,   "assets/sfx/reward.wav",   0.95f, 0.060f },
-    { "speciate", EMB_SPECIATE, "assets/sfx/speciate.wav", 1.00f, 0.120f },
+    { "speciate", EMB_SPECIATE, "assets/sfx/speciate.wav", 1.00f, 0.600f },
     { "mutate",   EMB_MUTATE,   "assets/sfx/mutate.wav",   0.95f, 0.060f },
 };
 
@@ -305,7 +305,11 @@ static int sfx_for_button(UiButtonId id)
     case UI_BTN_CANCEL_END_ERA:   return SFX_CLOSE;
 
     /* 不可逆的里程碑 */
-    case UI_BTN_CONFIRM_END_ERA:
+    /* 确认结算曾经接的是 evolve —— 但 ui_notify_result 在 ACTION_CONFIRM_END_ERA
+     * 成功时也会播 era，于是"按键的琶音"和"新阶段的钟"叠在同一帧，听起来是
+     * 一坨。这里统一成 era：按钮先响，结果处理那一发被 1.5s 重放间隔吃掉，
+     * 净效果是"正好响一次"，而且时刻落在按下那一刻。 */
+    case UI_BTN_CONFIRM_END_ERA:  return SFX_ERA;
     case UI_BTN_START_NEW_RUN:    return SFX_EVOLVE;
 
     /* 页签、翻页、视图切换、复位、保留亲本 —— 都是"换个看法"，用最轻的纸声 */

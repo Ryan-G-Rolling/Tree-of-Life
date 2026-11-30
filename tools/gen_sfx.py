@@ -213,6 +213,21 @@ def finish(buf, peak, fin=0.002, fout=0.004):
     return out
 
 
+def tail_taper(buf, seconds):
+    """把结尾 seconds 秒按升余弦收到 0。
+
+    为什么长音必须单独收尾：`finish()` 只做 4ms 淡出，而一记两秒的钟在
+    两秒处通常还剩 5–10% 的余量 —— 4ms 内从 8% 削到 0，就是一声轻"哒"。
+    这里用 0.25–0.5 秒慢慢收，听感上是"余音自然散尽"，同时也是
+    test-sfx 里"首尾落在静区"那条断言能成立的物理前提（阈值 200/32767）。
+    """
+    n = min(len(buf), n_of(seconds))
+    for i in range(n):
+        k = 0.5 * (1.0 + math.cos(math.pi * i / n))   # i=0 时为 1，末尾为 0
+        buf[len(buf) - n + i] *= k
+    return buf
+
+
 def fade_out(buf, sec=0.003):
     """只做尾部收尾。初版三个音效是直接截断的（末尾样本 348/183/77），
     播放结束时从非零值阶跃到 0，扬声器会"哒"一下。波形主体不动，
@@ -386,20 +401,104 @@ def sfx_crisis(rng):
 
 
 def sfx_era(rng):
-    """纪元推进 / 结算：110Hz 钟声，1.4s。
+    """进化到新阶段：升空 + 三音非谐钟 + 高频闪光，2.20s。
 
-    钟的非谐泛音比约 1 : 2.76 : 5.40（不是整数倍），这是金属体振动的物理
-    比例；用 1:2:3 会听成风琴而不是钟。三个分量衰减速度不同，高频先没 ——
-    真实钟声就是这样。
+    旧版是一记 110Hz 钟加一点混响，1.4s。它不难听，问题是**类型错了** ——
+    它和 buy、achieve 属于同一类：一个音、一下、结束。而进入新阶段是整局里
+    第二大的事件（仅次于通关），只给一记钟，玩家听到的是"点了一个按钮"，
+    不是"世界往上跳了一阶"。
+
+    新结构四层，各占不同频段，所以叠起来不糊（实测见 WORK_LOG）：
+      0.00  升空     48→192Hz 两个八度上行 + tanh，钟形包络在 0.70 处封顶。
+                     音高在"升"这件事本身就是"进阶"的听觉隐喻，
+                     比任何旋律都直接，也不需要玩家懂乐理。
+      0.56  三音钟   A2 / E3 / A3 依次敲响（间隔 60ms），每记仍用
+                     1 : 2.76 : 5.40 非谐泛音（1:2:3 会听成风琴）。
+                     从低到高的击发顺序让和弦"立"起来，而不是一次砸下来；
+                     低音更响，给整段一个重量。
+      0.54  闪光     14 颗 3–7kHz 带通噪声粒，随机落在 0.54–1.30s。
+                     这是"平淡"的另一半原因：单频钟声没有上方空气感。
+                     一层高频碎光才有"时代开启"的空间感，也让它在小喇叭上
+                     不至于只剩一个闷响。
+      0.00  地基     55 + 82.5Hz 弱正弦 + 慢 LFO，把上面三层托住。
     """
-    n = n_of(1.40)
-    parts = []
-    for ratio, tau, amp in ((1.00, 0.70, 1.00), (2.76, 0.38, 0.42), (5.40, 0.20, 0.18)):
-        parts.append(apply_env(gain(sine(110.0 * ratio, 1.40), amp),
-                               tau_env(n, attack=0.008, tau=tau)))
-    parts.append(apply_env(gain(sine(165.0, 1.40), 0.22),
-                           tau_env(n, attack=0.020, tau=0.45)))
-    return ("era", reverb(stack(*parts), 0.062, 0.30, 3), 0.45, "纪元推进：非谐泛音钟声")
+    total = n_of(2.20)
+
+    # ① 升空：低层厚、高层亮。钟形包络峰值落在 0.70 —— 正好在钟声进来之前
+    #    收住，两段不抢同一个时间点。
+    ris_s = 0.74
+    ris_n = n_of(ris_s)
+    shape = []
+    for i in range(ris_n):
+        x = i / max(1, ris_n - 1)
+        shape.append((x ** 1.8) * ((1.0 - x) ** 0.25))
+    m = max(shape) or 1.0
+    shape = [e / m for e in shape]
+    riser = stack(soft_clip(chirp(48.0, 192.0, ris_s), 2.2),
+                  gain(chirp(96.0, 384.0, ris_s), 0.40))
+    riser = apply_env(gain(riser, 0.60), shape)
+
+    # ② 三音钟：A2 / E3 / A3。低音给 0.78 音量，往上依次减 —— 否则三个音
+    #    等响时会听成"三个独立音符"，而不是一个从地里长出来的和弦。
+    bells = []
+    for k, (f0, at) in enumerate(((110.0, 0.56), (164.81, 0.62), (220.0, 0.68))):
+        dur = total / RATE - at
+        dur = max(0.2, dur)
+        bn = n_of(dur)
+        parts = []
+        for ratio, tau, amp in ((1.00, 0.62, 1.00), (2.76, 0.34, 0.32), (5.40, 0.18, 0.13)):
+            parts.append(apply_env(gain(sine(f0 * ratio, dur), amp),
+                                   tau_env(bn, attack=0.006, tau=tau)))
+        place(bells, gain(stack(*parts), 0.78 - 0.13 * k), at)
+
+    # ③ 闪光：分两层，这是本次实测修正的地方。
+    #    第一版只做了 14 颗粒，实测高频段（>2.5kHz）只占 1.3%，和旧版危机
+    #    同一个坑：55ms 的粒在 50ms 统计窗里几乎不存在。所以底下补一层
+    #    连续的高频"空气"，颗粒只负责在最上面闪。
+    spark = []
+    sh_n = n_of(1.55)
+    shimmer = gain(highpass(white(sh_n, rng), 3500.0), 0.24)
+    shimmer = apply_env(shimmer, tau_env(sh_n, attack=0.100, tau=0.650))
+    place(spark, shimmer, 0.54)
+
+    # 3b 高音光点：A7 / G7 / C8 / D8 / E8（A 小调五声的高八度）。
+    #    只有噪声的话，高频段能量够了但听感是"嘶"不是"亮"—— 噪声没有音高，
+    #    耳朵会把它归成背景而不是事件。几颗高音铃才让人"看见光"。
+    for k, (f, at, amp) in enumerate(((3136.0, 0.58, 0.13), (3520.0, 0.64, 0.16),
+                                      (4186.0, 0.73, 0.14), (4699.0, 0.82, 0.12),
+                                      (3136.0, 0.90, 0.10), (5274.0, 0.99, 0.11),
+                                      (4186.0, 1.10, 0.09))):
+        gl = stack(sine(f, 0.30), gain(sine(f * 2.76, 0.30), 0.18))
+        gl = apply_env(gain(gl, amp), tau_env(n_of(0.30), attack=0.002, tau=0.090))
+        place(spark, gl, at)
+
+    for k in range(14):
+        at = 0.54 + 0.74 * ((k / 13.0) ** 1.4)
+        gn = n_of(0.055)
+        g = apply_env(gain(bandpass(white(gn, rng), 3500.0, 8000.0), 2.0),
+                      tau_env(gn, attack=0.002, tau=0.019))
+        place(spark, g, at)
+
+    # ④ 地基：55Hz 与 82.5Hz（五度）弱正弦，0.8Hz 的慢起伏
+    pad_n = total
+    pad = []
+    for i in range(pad_n):
+        t = i / RATE
+        v = math.sin(2.0 * math.pi * 55.0 * t) * (0.75 + 0.25 * math.sin(2.0 * math.pi * 0.8 * t))
+        v += 0.42 * math.sin(2.0 * math.pi * 82.5 * t)
+        pad.append(v)
+    pad = apply_env(gain(pad, 0.20), tau_env(pad_n, attack=0.035, tau=1.10))
+
+    buf = [0.0] * total
+    place(buf, pad, 0.0)
+    place(buf, riser, 0.0)
+    place(buf, bells, 0.0)
+    place(buf, spark, 0.0)
+
+    buf = reverb(buf, 0.075, 0.34, 4)
+    tail_taper(buf, 0.42)
+    return ("era", buf, 0.60,
+            "新阶段：48→192Hz 升空 + 三音非谐钟 + 高频闪光")
 
 
 def sfx_reward(rng):
@@ -417,18 +516,75 @@ def sfx_reward(rng):
 
 
 def sfx_speciate(rng):
-    """分化出新物种：330→880Hz 上行 + 尾端一个"啵"，480ms。
+    """分化出新物种：纯五度琶音 + 生长气声 + 双气泡，0.95s。
 
-    上行代表"长出去了"；尾端气泡（2.1kHz、40ms）是生物感的关键 ——
-    纯扫频像电子界面，加一颗气泡才像培养皿里真的分裂出一个东西。
+    旧版是 480ms 的 330→880Hz 单向扫频加一颗气泡。它平淡的原因和危机旧版
+    同源：**一条干净的直线滑上去，那是"界面音"，不是"生物音"**。而且只有
+    一颗气泡，听不出"一个变两个"。
+
+    新结构：
+      0.00  琶音     A4 → E5 → A5，纯五度堆叠（不是大三度）。这一点是刻意的：
+                     纯五度听感"空、开阔"，大三度是"明亮、褒奖"。
+                     achieve 已经占了大三度琶音，分化再用就变成同一件事了。
+                     每音叠 2 次谐波（0.24）与 3 次（0.08），间隔 58ms，
+                     从低到高"长出去"。
+      0.08  气声     白噪声由闷渐亮 —— 用两团不同截频的噪声做交叉淡化，
+                     等效于一个正在打开的低通滤波器。生物在长大 = 频谱在展开，
+                     这是扫频做不到的（扫频只是搬动中心频率，带宽不变）。
+      0.44  分裂     两颗短气泡 2150 / 2900Hz，相隔 62ms，第二颗更高更响。
+                     一分为二的两个"啵"，比单颗多出"分裂"这个信息。
+                     同时垫一层 165Hz（E3）的暖音，给分裂一个"落地"的低频。
+      0.50  尾音     一记 A5 钟，tau 0.30 —— 让最后 0.35 秒仍有内容。
+
+    时长从 0.95 收到 0.88：第一版实测 0.65s 之后就已经没声了，那 0.30 秒是
+    纯静音。声音的长度应当由"还有没有东西在响"决定，不是由常量决定。
     """
-    n = n_of(0.48)
-    body = apply_env(chirp(330.0, 880.0, 0.48), tau_env(n, attack=0.015, tau=0.190))
-    grow = apply_env(gain(lowpass(white(n, rng), 2600.0, 1), 0.13),
-                     tau_env(n, attack=0.060, tau=0.150))
-    bub = apply_env(sine(2100.0, 0.04), tau_env(n_of(0.04), attack=0.001, tau=0.010))
-    return ("speciate", place(stack(body, grow), bub, 0.40), 0.40,
-            "分化新物种：上行扫频 + 气泡")
+    total = n_of(0.88)
+
+    # ① 纯五度琶音
+    arp = []
+    for i, f in enumerate((440.0, 659.26, 880.0)):
+        dur = 0.62 - 0.07 * i
+        an = n_of(dur)
+        voice = stack(sine(f, dur), gain(sine(f * 2.0, dur), 0.24),
+                      gain(sine(f * 3.0, dur), 0.08))
+        voice = apply_env(voice, tau_env(an, attack=0.005, tau=0.190))
+        place(arp, gain(voice, 1.0 - 0.10 * i), i * 0.058)
+
+    # ② 生长气声：闷 → 亮（交叉淡化模拟打开的滤波器）
+    gn2 = n_of(0.55)
+    dull = gain(lowpass(white(gn2, rng), 900.0, 2), 0.30)
+    bright = gain(highpass(white(gn2, rng), 3200.0), 0.26)
+    grow = [dull[i] * (1.0 - i / gn2) + bright[i] * (i / gn2) for i in range(gn2)]
+    grow = apply_env(grow, tau_env(gn2, attack=0.050, tau=0.210))
+
+    # ③ 双气泡
+    bub1 = apply_env(gain(sine(2150.0, 0.045), 0.55),
+                     tau_env(n_of(0.045), attack=0.001, tau=0.012))
+    bub2 = apply_env(gain(sine(2900.0, 0.050), 0.70),
+                     tau_env(n_of(0.050), attack=0.001, tau=0.014))
+
+    # ④ 尾音：A5 钟（0.38s）+ 165Hz 暖底。
+    #    第一版尾音 tau 只有 0.14，实测 0.65s 处已经掉到 0.9% —— 后面 0.3 秒
+    #    是空的。拉长到 0.30 并延后到 0.50 起，尾巴才真的"响到结束"。
+    tn = n_of(0.38)
+    tail = apply_env(gain(stack(sine(880.0, 0.38), gain(sine(1760.0, 0.38), 0.14)), 0.30),
+                     tau_env(tn, attack=0.008, tau=0.300))
+    warm = apply_env(gain(sine(165.0, 0.36), 0.22),
+                     tau_env(n_of(0.36), attack=0.015, tau=0.240))
+
+    buf = [0.0] * total
+    place(buf, arp, 0.000)
+    place(buf, grow, 0.080)
+    place(buf, bub1, 0.440)
+    place(buf, bub2, 0.502)
+    place(buf, warm, 0.440)
+    place(buf, tail, 0.500)
+
+    buf = reverb(buf, 0.055, 0.26, 2)
+    tail_taper(buf, 0.10)
+    return ("speciate", buf, 0.48,
+            "新物种：纯五度琶音 + 生长气声 + 双气泡")
 
 
 def sfx_mutate(rng):

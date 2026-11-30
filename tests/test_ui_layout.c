@@ -894,7 +894,9 @@ static void test_sfx_routing(void)
     assert(sfx_name_is(UI_BTN_CHOOSE_MUTATION, "mutate"));
     assert(sfx_name_is(UI_BTN_SPECIATE, "speciate"));
     assert(sfx_name_is(UI_BTN_COLLECT_BUFF, "reward"));
-    assert(sfx_name_is(UI_BTN_CONFIRM_END_ERA, "evolve"));
+    /* 确认结算 = 进入新阶段，用 era（升空 + 三音钟），不再是 evolve 的琶音：
+     * evolve 会和 ui_notify_result 里那一发 era 叠在同一帧，听起来是一坨。 */
+    assert(sfx_name_is(UI_BTN_CONFIRM_END_ERA, "era"));
     assert(sfx_name_is(UI_BTN_START_NEW_RUN, "evolve"));
 
     /* 换看法：页签、翻页、视图切换、复位 */
