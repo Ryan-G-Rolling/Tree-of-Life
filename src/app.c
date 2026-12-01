@@ -262,11 +262,13 @@ void app_draw(void) {
         title("设置","即时生效 · 同一电脑上的游戏版本共享设置");
         button(B_SOUND_TAB,"声音",110,160,180,true);button(B_DISPLAY_TAB,"显示",310,160,180,true);
         UserSettings *s=&p->settings;
-        if(!g_app.settings_tab){volume("总音量",s->master,245,B_MASTER_MINUS,B_MASTER_PLUS);volume("背景音乐",s->music,320,B_MUSIC_MINUS,B_MUSIC_PLUS);volume("交互音效",s->sfx,395,B_SFX_MINUS,B_SFX_PLUS);button(B_MUTE,s->muted?"静音：开 · F2":"静音：关 · F2",120,470,260,true);}
+        if(!g_app.settings_tab){volume("总音量",s->master,245,B_MASTER_MINUS,B_MASTER_PLUS);volume("背景音乐",s->music,320,B_MUSIC_MINUS,B_MUSIC_PLUS);volume("交互音效",s->sfx,395,B_SFX_MINUS,B_SFX_PLUS);button(B_MUTE,s->muted?"静音：开 · F2":"静音：关 · F2",120,470,470,true);}
         else {button(B_FULLSCREEN,s->fullscreen?"显示：无边框全屏 · F11":"显示：窗口 · F11",120,255,550,true);
             const char *q[]={"自动","低 · SS 1","中 · SS 2","高 · SS 3"};char text[100];snprintf(text,sizeof text,"画质：%s",q[s->quality]);button(B_QUALITY,text,120,335,550,true);
             ui_text(g_app.quality_override>=0?"本次启动使用命令行画质覆盖；设置在下次普通启动生效":"画质控制超采样清晰度；自动根据窗口尺寸选择",124,410,16,COL_DIM);}
-        button(B_DEFAULTS,"恢复默认设置",650,558,230,true);button(B_BACK,"返回",918,558,180,true);break;
+        /* v32：两颗底部按钮原先按文字自适应（230 / 180），右边界差 50px。
+         * 统一 220 宽、右边界仍停在 1098，与显示页同一组坐标。 */
+        button(B_DEFAULTS,"恢复默认设置",646,558,220,true);button(B_BACK,"返回",878,558,220,true);break;
     }
     case APP_LIBRARY:
         title("生命的收藏","跨存档共享 · 已发现图鉴与已解锁成就永久保留");petri();
@@ -279,7 +281,10 @@ void app_draw(void) {
         title("尚未成功保存","未保存进度仍在内存中，建议重试");
         ui_text("检查磁盘空间与数据目录权限，再尝试保存。",120,230,20,COL_TEXT);
         button(B_SAVE,"重试保存",120,340,240,true);button(B_NO,"返回暂停菜单",120,410,240,true);
-        button(B_YES,"放弃未保存进度并离开",650,470,390,true);break;
+        /* v32：这颗原来摆在右下角 (650,470)、宽 390，和左边两颗完全不在一条线上，
+         * 看起来像漏排。三颗同列、同宽后，"重试 / 返回 / 放弃" 才读成一个决策序列。
+         * 文案 10 字 × 18px = 180 < 240，放得下，不必缩写。 */
+        button(B_YES,"放弃未保存进度并离开",120,480,240,true);break;
     case APP_HELP:
         title("玩法说明","从原始细胞出发，探索不同的生命路线");
         {const char *lines[]={"点击培养皿获取 ATP；用资源提升产能与种群容量。","通过突变与分化推进主谱系，也可以维持旁支。","留意环境危机和限时奖励；进入新纪元获取传承资源。","图鉴与成就跨存档共享，资源和升级分别保存在三个槽位。","Esc 打开暂停菜单；F2 静音；F11 切换全屏。","空格采集；M 突变；V 分化；C 图鉴；T 进化树；A 成就；B 奖励。"};
