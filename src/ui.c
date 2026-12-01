@@ -1066,7 +1066,7 @@ void ui_notify_result(const GameState *game, GameAction action, ActionResult res
     case ACTION_NOT_ENOUGH_ATP:      toast("ATP 不足", true, 1.8f); break;
     case ACTION_NOT_ENOUGH_BIOMASS:  toast("生物量不足", true, 1.8f); break;
     case ACTION_NOT_ENOUGH_DNA:      toast("DNA 不足", true, 1.8f); break;
-    case ACTION_NOT_ENOUGH_EP:       toast("Evolution Points 不足", true, 1.8f); break;
+    case ACTION_NOT_ENOUGH_EP:       toast("进化点数不足", true, 1.8f); break;
     case ACTION_NOT_ENOUGH_KNOWLEDGE: toast("理念不足", true, 1.8f); break;
     case ACTION_REQUIREMENT_NOT_MET: toast("前置条件未满足", true, 2.2f); break;
     case ACTION_LEVEL_MAXED:

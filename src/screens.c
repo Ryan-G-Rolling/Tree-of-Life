@@ -2187,18 +2187,25 @@ static void draw_species_card(const GameState *game, int slot)
     ui_bar((Rectangle){ r.x + S_PAD, r.y + 63.0f, r.width - S_PAD * 2.0f, 5.0f }, t,
            accent, COL_BAR_TRACK);
 
-    /* 三资源产率（带色点，位置固定 ATP → 生物量 → DNA） */
+    /* 三资源产率：色点 + 数值 + 单位。
+     * 原来只有色点、没有单位，玩家得先记住「黄=ATP 绿=生物量 紫=DNA」才读得懂这三个数；
+     * 顶部资源卡虽然同色，但那边是有名称的。这里改成三栏等距，单位用小字跟在数值后，
+     * 数字仍是主信息、单位退成注解，不抢视觉层级。 */
     float y = r.y + 73.0f;
-    DrawCircleV((Vector2){ r.x + S_PAD + 2.0f, y + 6.0f }, 3.0f, COL_ATP);
-    char a[24], b2[24], c2[24];
-    ui_fmt_num(rates.atp_per_second, a, (int)sizeof(a));
-    ui_text(a, r.x + S_PAD + 10.0f, y, F_BODY, COL_ATP);
-    DrawCircleV((Vector2){ r.x + 112.0f, y + 6.0f }, 3.0f, COL_BIOMASS);
-    ui_fmt_num(rates.biomass_per_second, b2, (int)sizeof(b2));
-    ui_text(b2, r.x + 120.0f, y, F_BODY, COL_BIOMASS);
-    DrawCircleV((Vector2){ r.x + 206.0f, y + 6.0f }, 3.0f, COL_DNA);
-    ui_fmt_num(rates.dna_per_second, c2, (int)sizeof(c2));
-    ui_text(c2, r.x + 214.0f, y, F_BODY, COL_DNA);
+    struct { Color dot; double v; const char *unit; } prod[3] = {
+        { COL_ATP,     rates.atp_per_second,     "ATP"   },
+        { COL_BIOMASS, rates.biomass_per_second, "生物量" },
+        { COL_DNA,     rates.dna_per_second,     "DNA"   },
+    };
+    for (int i = 0; i < 3; ++i) {
+        float bx = r.x + S_PAD + (float)i * 108.0f;
+        DrawCircleV((Vector2){ bx + 2.0f, y + 6.0f }, 3.0f, prod[i].dot);
+        char val[24];
+        ui_fmt_num(prod[i].v, val, (int)sizeof(val));
+        ui_text(val, bx + 10.0f, y, F_BODY, prod[i].dot);
+        ui_text(prod[i].unit, bx + 13.0f + ui_text_w(val, F_BODY), y + 3.0f,
+                F_CAPTION, Fade(prod[i].dot, 0.72f));
+    }
 
     /* 适应度 */
     char mul[24];
@@ -2836,11 +2843,14 @@ static void info_content_next(const GameState *game, Rectangle r)
 
     {
         /* 公式由规则层生成：以前手写 "S/2 + min(C,3)"，规则改成 每个物种 1 EP、
-         * 每类危机 5 EP 最多 6 类之后，这行成了错的教学。 */
+         * 每类危机 5 EP 最多 6 类之后，这行成了错的教学。
+         * 后半句原来是「主动结束不会丢失图鉴」——那条提示在结束弹层里已经写了两次，
+         * 而 E/M/S/C/B 五个符号在主界面没有任何解释，只结算过一次的玩家才认得。
+         * 这里改成变量图例：读得懂公式，比重复一句提示更有用。 */
         char formula[128];
         ua_ep_formula_text(formula, (int)sizeof(formula));
         char line[224];
-        snprintf(line, sizeof(line), "EP = %s · 主动结束不会丢失图鉴", formula);
+        snprintf(line, sizeof(line), "EP = %s · E阶段 M突变 S物种 C危机 B里程碑", formula);
         ui_text(line, x, r.y + 126.0f, F_CAPTION, COL_FAINT);
     }
 }
@@ -3140,10 +3150,18 @@ static void draw_expand_card(const GameState *game, const UIState *S,
     DrawRectangleRounded((Rectangle){ r.x + 5.0f, r.y + 8.0f, 3.0f, r.height - 16.0f },
                          1.0f, 4, Fade(col, 0.85f));
 
-    char title[32];
-    snprintf(title, sizeof(title), "%s %s Lv.%d", reserve ? "5 储备" : "4 容量",
-             reserve ? "减伤" : "上限", lv);
-    ui_text_strong(title, r.x + 12.0f, r.y + 3.0f, F_LABEL, COL_TEXT);
+    /* 标题只放名称。原先把快捷键 "4 "/"5 " 直接拼进标题，渲染成「4 容量 上限 Lv.5」——
+     * 读起来像「4 容量上限」，且名称中间莫名多一个空格，等级也和名字挤在同一行。
+     * 现在拆成「名称 + Lv 徽章」，与上面三张机能/分化卡同一套语法：
+     * 徽章贴右上、底色取本卡主色。窄卡放不下快捷键角标，底栏那行说明已经写了 4/5。 */
+    ui_text_strong(reserve ? "储备减伤" : "容量上限", r.x + 12.0f, r.y + 3.0f, F_LABEL, COL_TEXT);
+
+    char lvtext[24];
+    snprintf(lvtext, sizeof(lvtext), "Lv.%d", lv);
+    float lw = ui_text_w(lvtext, F_CAPTION) + 14.0f;
+    Rectangle lchip = { r.x + r.width - 10.0f - lw, r.y + 3.0f, lw, H_CHIP };
+    ui_panel(lchip, R_CHIP(H_CHIP), Fade(col, 0.12f), BLANK);
+    ui_text_center(lvtext, lchip.x + lw * 0.5f, lchip.y + 3.0f, F_CAPTION, col);
 
     char eff[56];
     if (reserve) {
@@ -3473,7 +3491,7 @@ static void draw_bottom_bar(const GameState *game)
         draw_action_button(spe, ICON_BRANCH, "物种分化",
                            capped ? "本纪元已封顶" : "消耗生物量", is_hot(S, spe), COL_BIOMASS);
     }
-    if (end) draw_action_button(end, ICON_END, "结束本轮演化", "预览 Evolution Points",
+    if (end) draw_action_button(end, ICON_END, "结束本轮演化", "预览进化点数",
                                is_hot(S, end), COL_ACCENT);
 
     if (g_ui.toast_t <= 0.0f) {
@@ -3492,7 +3510,10 @@ static void build_main(UiLayout *L, const GameState *game, const UIState *S)
     /* 底栏动作先入表：btn_find(id, -1) 取第一个同 id 按钮 */
     btn_add(L, UI_BTN_OPEN_MUTATION, (Rectangle){ 16.0f, 660.0f, 200.0f, 48.0f }, 0, 0, true);
     btn_add(L, UI_BTN_OPEN_SPECIATION, (Rectangle){ 228.0f, 660.0f, 200.0f, 48.0f }, 0, 0, can_speciate);
-    btn_add(L, UI_BTN_OPEN_END_ERA, (Rectangle){ 440.0f, 660.0f, 220.0f, 48.0f }, 0, 0, true);
+    /* 三颗等宽 200、间距 12：原先第三颗是 220，因为它原来的副标题
+     * "预览 Evolution Points" 比另两颗长得多。改成中文后 144px 就够，
+     * 于是三颗统一宽度，右边界终于齐了。 */
+    btn_add(L, UI_BTN_OPEN_END_ERA, (Rectangle){ 440.0f, 660.0f, 200.0f, 48.0f }, 0, 0, true);
 
     /* 培养皿命中区（外接方）：与 draw_dish 的皿心/半径保持一致 */
     btn_add(L, UI_BTN_CLICK, (Rectangle){ 84.0f, 212.0f, 220.0f, 220.0f }, 0, 0, true);
@@ -4847,7 +4868,7 @@ static void draw_end_era(const GameState *game, const UIState *S)
 
     char sub[180], tbuf[32];
     ui_fmt_time(game->run.elapsed_time, tbuf, (int)sizeof(tbuf));
-    snprintf(sub, sizeof(sub), "本轮持续 %s · 第 %d 纪元 · 确认后本轮冻结，Evolution Points 只入账一次",
+    snprintf(sub, sizeof(sub), "本轮持续 %s · 第 %d 纪元 · 确认后本轮冻结，进化点数只入账一次",
              tbuf, game->run.era);
     ui_text(sub, panel.x + 36.0f, panel.y + 66.0f, F_BODY, COL_DIM);
 
@@ -4909,7 +4930,7 @@ static void draw_end_era(const GameState *game, const UIState *S)
 
     Rectangle total = { panel.x + 36.0f, panel.y + 410.0f, panel.width - 72.0f, 80.0f };
     ui_panel(total, R_CARD, COL_EP_SURFACE, Fade(COL_EP, 0.45f));
-    ui_text("本轮 Evolution Points", total.x + 22.0f, total.y + 14.0f, F_LABEL, COL_TEXT);
+    ui_text("本轮获得进化点数", total.x + 22.0f, total.y + 14.0f, F_LABEL, COL_TEXT);
     char note[96];
     snprintf(note, sizeof(note), "现有 %d EP · 未使用部分永久保留", game->legacy.evolution_points);
     ui_text(note, total.x + 22.0f, total.y + 40.0f, F_CAPTION, COL_DIM);
@@ -4926,7 +4947,7 @@ static void draw_end_era(const GameState *game, const UIState *S)
     UiButton *cancel = btn_find(S, UI_BTN_CANCEL_END_ERA, -1);
     UiButton *confirm = btn_find(S, UI_BTN_CONFIRM_END_ERA, -1);
     if (cancel) ui_btn_draw(cancel, "返回本轮", "继续成长", is_hot(S, cancel));
-    if (confirm) draw_primary_btn(confirm, "确认结束 · 结算 EP", "本轮冻结，进入 Legacy", is_hot(S, confirm));
+    if (confirm) draw_primary_btn(confirm, "确认结束 · 结算 EP", "本轮冻结，进入遗产层", is_hot(S, confirm));
 }
 
 /* ================= Legacy ================= */
@@ -4949,13 +4970,13 @@ static void draw_legacy(const GameState *game, const UIState *S)
     DrawRectangle(0, 0, UI_W, UI_H, Fade(COL_BG_DEEP, 0.55f));
     atm_draw_live();
 
-    ui_text_strong("Evolution Legacy", 60.0f, 28.0f, F_DISPLAY, COL_TEXT);
+    ui_text_strong("进化遗产", 60.0f, 28.0f, F_DISPLAY, COL_TEXT);
     ui_text("把上一轮的成果投进永久强化，新轮从原始生命重新演化", 60.0f, 66.0f, F_BODY, COL_DIM);
 
     Rectangle bal = { 960.0f, 26.0f, 260.0f, 64.0f };
     ui_panel(bal, R_CARD, COL_EP_SURFACE, Fade(COL_EP, 0.50f));
     ui_halo(bal, R_CARD, COL_EP, 0.08f);
-    ui_text("Evolution Points", bal.x + S_PAD, bal.y + 8.0f, F_CAPTION, COL_DIM);
+    ui_text("进化点数", bal.x + S_PAD, bal.y + 8.0f, F_CAPTION, COL_DIM);
     char ep[32];
     snprintf(ep, sizeof(ep), "%d", game->legacy.evolution_points);
     ui_text_right(ep, bal.x + bal.width - S_PAD, bal.y + 20.0f, F_DISPLAY, COL_EP);
