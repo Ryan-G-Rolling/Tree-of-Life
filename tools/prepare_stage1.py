@@ -131,11 +131,11 @@ def main():
                 'assets/tex/morph/rod.png', 'assets/tex/morph/eukaryote.png']:
         dst = OUT / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / rel, dst)
+        shutil.copy2(ROOT / 'final' / rel, dst)
     write('PROVENANCE.md', '''# 第一阶段版与完整版本的对应关系
 
 本目录是 2026-12-11 从当前完整版本裁剪出的第一阶段原型，不是对历史提交日期的复原。
-源基线：`''' + BASE + '''`。完整工程仍在仓库根目录，两者分别构建。
+源基线：`''' + BASE + '''`。完整工程在并列的 final/ 目录，两者分别构建。
 
 - A：game/economy/save 沿用原实现；game 增加基础动作白名单并停用限时奖励推进。
 - B：五个物种（ID 0–4）、八个突变（ID 0–7）、常态海洋和全球变暖（ID 0–1）。

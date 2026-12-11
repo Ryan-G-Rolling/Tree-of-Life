@@ -6,12 +6,16 @@ on:
 jobs:
   regression:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: final
     steps:
       - uses: actions/checkout@v4
       - name: Core regression with strict warnings
         run: make test WARN='-Wall -Wextra -Wpedantic -Werror'
       - name: First-stage prototype core regression
-        run: make -C stage1 test
+        working-directory: stage1
+        run: make test
       - name: Memory and undefined behavior checks
         run: make test-sanitize
       - name: Fetch official raylib 5.5 declarations for UI checks
@@ -31,6 +35,7 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
+        working-directory: final
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
@@ -55,4 +60,5 @@ jobs:
       - name: Build GUI game and launcher with Windows resources
         run: mingw32-make all
       - name: Build and test the independent first-stage prototype
-        run: mingw32-make -C stage1 test all
+        working-directory: stage1
+        run: mingw32-make test all

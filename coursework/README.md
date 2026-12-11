@@ -7,7 +7,7 @@
 第一阶段：2026-12-13 23:59，提交填好的模板与当前代码。
 最终阶段：2026-12-20 23:59，按老师文件提交报告、项目文件夹、PPT 和演示视频。
 
-第一阶段独立工程在根目录 `stage1/`；填好的报告与提交包在根目录 `deliverables/stage1/`。
-完整工程仍为根目录的 `src/`、`include/`、`data/`、`assets/`，现有完整版程序在 `deliverables/TreeOfLife.exe`。
+第一阶段独立工程在根目录 `stage1/`；填好的报告与提交包在 `stage1/deliverables/`。
+完整工程在根目录 `final/`，完整版程序在 `final/deliverables/TreeOfLife.exe`。
 
-归档时课程要求 `.doc` 正被 Word 打开，根目录原件暂时保留；这里的副本已逐字节核对相同。
+课程要求 `.doc` 已集中归档；核对内容完全一致后，清除了原先保留在根目录的重复副本。

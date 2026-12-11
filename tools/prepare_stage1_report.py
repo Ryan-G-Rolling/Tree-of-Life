@@ -20,8 +20,8 @@ def cell_text(cell, text):
 
 
 def main():
-    template = ROOT / 'docs/coursework/课程设计作品系统设计与初步实现.docx'
-    out = ROOT / 'deliverables/stage1'
+    template = ROOT / 'coursework/课程设计作品系统设计与初步实现.docx'
+    out = ROOT / 'stage1/deliverables'
     out.mkdir(parents=True, exist_ok=True)
     doc = Document(template)
     p = doc.paragraphs

@@ -5,7 +5,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'stage1'
-DEST = ROOT / 'deliverables/stage1'
+DEST = SOURCE / 'deliverables'
 TITLE = '生命之树-第一阶段'
 
 

@@ -1,8 +1,8 @@
 # Standalone first-stage build. Core filenames and interfaces match the full version.
 CC = gcc
 RAYLIB_DIR ?= .local/deps/raylib-5.5_win64_mingw-w64
-ifneq ($(wildcard ../.local/deps/raylib-5.5_win64_mingw-w64/include/raylib.h),)
-RAYLIB_DIR = ../.local/deps/raylib-5.5_win64_mingw-w64
+ifneq ($(wildcard ../final/.local/deps/raylib-5.5_win64_mingw-w64/include/raylib.h),)
+RAYLIB_DIR = ../final/.local/deps/raylib-5.5_win64_mingw-w64
 endif
 INC = -Iinclude -Idata -I$(RAYLIB_DIR)/include
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 $(INC)

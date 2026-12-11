@@ -1,14 +1,15 @@
 生命之树 · 工作区入口
 
-当前完整版本：根目录 src、include、data、assets 等，保持原有工程结构。
-试玩：双击 PlayTreeOfLife.exe，或 deliverables/TreeOfLife.exe。
+final：当前完整版本。包含源码、资源、测试、构建依赖、原有旧存档和完整交付。
+试玩：双击 final/PlayTreeOfLife.exe。
+完整程序与压缩包：final/deliverables。
 
 第一阶段早期版：stage1 文件夹，独立源码、资源、构建与存档。
 试玩：双击 stage1/TreeOfLife-Stage1.exe。
-提交材料：deliverables/stage1，包含第一阶段 Word 和代码压缩包。
+提交材料：stage1/deliverables，包含第一阶段 Word 和代码压缩包。
 
-课程原始资料：docs/coursework。
-根目录被 Word 占用的课程要求 .doc 暂时保留，其内容相同副本已归档。
+课程原始资料：coursework。
+课程原件集中保存在 coursework，根目录重复副本已核对后清除。
 
 两版不会共用存档。第一阶段只是裁剪版，完整工程和原有用户存档保持不动。
 成员身份字段和各成员个人思考需要提交前补齐，详见提交包旁的“提交前说明.txt”。

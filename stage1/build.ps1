@@ -6,7 +6,7 @@ function Run-Native([string]$Command,[string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Command failed ($LASTEXITCODE)" }
 }
 $dependency = '.local/deps/raylib-5.5_win64_mingw-w64'
-$shared = '../.local/deps/raylib-5.5_win64_mingw-w64'
+$shared = '../final/.local/deps/raylib-5.5_win64_mingw-w64'
 if (!(Test-Path -LiteralPath "$shared/include/raylib.h") -and !(Test-Path -LiteralPath "$dependency/include/raylib.h")) {
     New-Item -ItemType Directory -Force .local/deps | Out-Null
     Run-Native curl.exe @('-L','--fail','--output','.local/deps/raylib.zip','https://github.com/raysan5/raylib/releases/download/5.5/raylib-5.5_win64_mingw-w64.zip')
