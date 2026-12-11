@@ -1,13 +1,10 @@
-# 生命之树 · 项目工作区
+# 生命之树 · Tree of Life
 
-| 文件夹 | 内容 | 运行入口 |
-| --- | --- | --- |
-| [final/](final/README.md) | 当前完整版本：源码、资源、构建依赖、测试和完整交付 | `final/PlayTreeOfLife.exe` |
-| [stage1/](stage1/README.md) | 第一阶段早期版：独立源码、资源、程序和作业材料 | `stage1/TreeOfLife-Stage1.exe` |
-| [coursework/](coursework/README.md) | 老师要求、空白模板和最初玩法方案 | 查看目录中的 Word 文档 |
+C11 / raylib 生物进化增量游戏，正式工程位于 [final/](final/README.md)。
 
-第一阶段报告和提交压缩包在 **`stage1/deliverables/`**，提交前补齐成员身份信息、核对个人思考并按老师要求改包名。
-完整版程序、压缩包和截图在 **`final/deliverables/`**。两版各自保存进度，不互相覆盖。
+- 源码、资源、构建脚本、测试与游戏设计文档均在 `final/`。
+- 本地试玩入口：`final/PlayTreeOfLife.exe`。
+- 在 `final/` 中运行 `build.ps1` 构建；详细使用方式见该目录的 README。
+- 构建交付物与玩家存档不提交 Git，持续开发记录见 [WORK_LOG.md](WORK_LOG.md)。
 
-分别进入版本文件夹运行 `build.ps1` 构建；两个版本的技术说明均以各自 README 为准。
-根目录 `tools/` 只放跨版本的原型提取、报告和打包工具；Git、CI、Agent 约定及持续工作日志在根目录维护。
+本仓库仅同步正式游戏及其开发、测试和构建资料。

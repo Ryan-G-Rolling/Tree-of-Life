@@ -49,3 +49,10 @@ stage1/assets/fonts/
 
 # 智能体工作区数据（不参与交付）
 .workbuddy/
+
+# GitHub only receives the full game. These workspace materials stay local.
+/coursework/
+/stage1/
+/tools/
+/WORK_LOG.local.md
+/工作区说明.txt

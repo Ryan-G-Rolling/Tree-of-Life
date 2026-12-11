@@ -13,9 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Core regression with strict warnings
         run: make test WARN='-Wall -Wextra -Wpedantic -Werror'
-      - name: First-stage prototype core regression
-        working-directory: stage1
-        run: make test
       - name: Memory and undefined behavior checks
         run: make test-sanitize
       - name: Fetch official raylib 5.5 declarations for UI checks
@@ -59,6 +56,3 @@ jobs:
 
       - name: Build GUI game and launcher with Windows resources
         run: mingw32-make all
-      - name: Build and test the independent first-stage prototype
-        working-directory: stage1
-        run: mingw32-make test all
