@@ -2,6 +2,18 @@
 
 C / raylib 5.5 生物进化增量游戏，当前 Windows x64 版本为 **0.1.0 Preview**。
 
+## 两个版本的入口
+
+| 用途 | 工程源码 | 运行与交付 |
+| --- | --- | --- |
+| 当前完整版本 | 本目录 `src/`、`include/`、`data/`、`assets/` | `PlayTreeOfLife.exe` / `deliverables/TreeOfLife.exe` |
+| 第一阶段早期版 | 独立目录 `stage1/` | `stage1/TreeOfLife-Stage1.exe`；报告与提交包在 `deliverables/stage1/` |
+
+两版分别构建、分别保存进度。第一阶段从当前代码基线裁剪，模块接口、基础规则与视觉主题一脉相承；
+范围和源码对应关系见 [第一阶段说明](stage1/README.md) 与 [来源记录](stage1/PROVENANCE.md)。
+课程原始要求、空白模板及最初玩法方案集中在 [课程资料](docs/coursework/README.md)。
+本 README 下文介绍的是当前完整版本。
+
 ## 试玩
 
 - 双击根目录 `PlayTreeOfLife.exe`，启动 `deliverables/TreeOfLife.exe` 单文件版。

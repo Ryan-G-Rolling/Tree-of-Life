@@ -39,6 +39,9 @@ shot_log.txt
 # 系统文件
 Thumbs.db
 desktop.ini
+~$*
+stage1/screens/
+stage1/assets/fonts/
 
 # 智能体工作区数据（不参与交付）
 .workbuddy/

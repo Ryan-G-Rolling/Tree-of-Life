@@ -1612,3 +1612,15 @@ evolve 改成 era）；make test 29 组 130,943 项 + 36 接线 + 集成 + 60 �
 - 判定记录：存档槽中形似乱码的日期是 720p 截图上采样三倍的抗锯齿糊连（`app.c` 用标准 `strftime("%Y-%m-%d %H:%M")`），非格式化缺陷，未改动。开始界面标题下 `TREE OF LIFE / EVOLUTION & LEGACY` 为 logo 副标（品牌装饰），不属于游戏内文案，保留。
 - 验证：全量构建零 warning；`make test` 29 组 130,943 项 + 36 接线 + 真实集成 + 60 分钟固定策略 + gameplay + codex 全过；test-layout 15 组、test-sfx 15 项、test-app（槽位/生涯/设置/中文路径/备份/损坏/失败保存/导入）全过。4K 截图 62 张零 missing glyph。单文件 `deliverables/TreeOfLife.exe` 75,661,171 字节，在仅含该 exe 的隔离目录 `--shot --ss 1` 退出 0、62 张截图、零 error，`single-file build, assets embedded`、sfx 14/14、bgm 32.0s 均内嵌加载。
 - 交付：主界面与三个新界面的截图已更新至 deliverables/screens/（62 张，3840×2160）。源码、日志在 main 提交并推送，最终状态以 Git 核查为准。规则层、存档格式、音频与美术资源本轮未改动。
+## 2026-12-11 · Codex · 第一阶段原型、课程材料与版本分离
+
+- 授权与范围：用户确认以当前成品为基础制作可运行的早期版本，保留资源、基础升级、少量突变/分化、简单环境与单槽存档；要求与完整版本一脉相承并分开。完整工程保持根目录原结构，第一阶段源码/资源/程序独立置于 stage1/；README、工作区说明.txt 和 docs/README.md 增加两版入口。
+- GitHub 同步：main 从 01a0754 快进到 7eda44a，取得两次中文文案/界面信息与布局修正。本轮未改完整版本 src/、include/、data/、assets/、Makefile 或其构建脚本，现有 deliverables/TreeOfLife.exe 保持原文件，SHA256 2ad20bc75588922bb41d02686ac746bb865d45d723641a2e292d6f0d43287fd4。完整版本源码已同步，但本轮未重建其旧交付程序。
+- 原型实现：tools/prepare_stage1.py 从固定基线 7eda44a 提取核心与头文件；保留 GameState、GameAction、ActionResult 和 0.1 秒固定步，物种/突变/环境的数据范围裁为 5/8/2，原编号、表项、产率和价格规则延续。A 增加基础动作白名单并停用随机奖励推进；纪元、永久强化、额外槽、理念科技等操作不开放，依赖接口保留作扩展/公式链接。stage1/PROVENANCE.md 记录逐文件来源与基线摘要。
+- 原型界面：stage1/src/main.c、ui.c、screens.c、render.c、input.c 独立整理培养皿主页面、升级、突变、分化、暂停/新局/退出确认；沿用完整版配色、1280×720 画布与三张生物插画。突变价格按真实规则同时显示 ATP 与 DNA。制作人员来自 stage1/include/team.h，用户要求姓名、学号、院系暂留待填写。
+- 存档隔离：仅使用第一阶段目录 saves/stage1.sav，不读完整版个人目录；独立 magic、SAVE_VERSION 1001，读档拒绝未开放资源/永久等级/超出范围内容。--shot 不读写正常槽；--smoke 使用 build 下隔离路径。原有用户存档未修改。
+- 课程资料：用户新增的空白模板和最初玩法总纲归档至 docs/coursework/（Markdown 仅清理末尾空行，正文保留）；课程要求 .doc 因 Word 占用而保留根目录原件，归档副本已逐字节核对相同（SHA256 a09c857233dea21722666488e16363fc9dad9072fea0073f836d547e65adb579）。忽略 Office 临时锁文件；没有删除占用原件。
+- 报告与交付：tools/prepare_stage1_report.py 按老师模板形成三页 Word，保留身份字段和个人思考核对位；经本机 Word 只读导出 PDF、逐页检查并修复表头跨页与尾页零散文字。tools/package_stage1.py 生成 deliverables/stage1/ 下报告、提交说明与约 18.3 MB 压缩包，含 42 个工程文件、源码、资源、可执行程序与 SHA256 清单，不含完整版或玩家/测试数据。最终压缩包名称明确“待补成员信息”，未上传 FTP。
+- 验证：C11、-Wall -Wextra -Wpedantic -Werror 编译通过；tests/test_stage1.c 覆盖内容范围、禁用动作、升级、失败回滚、候选固定、存档往返/写失败旧档保留/版本及内容拒绝、固定步一致性、非法时间和环境适应差异。真实接口固定策略的两条路线分别在 305 秒与 318 秒抵达阶段 2，并通过终点存档往返。四页截图逐张查看，120 帧窗口冒烟退出 0；压缩包在独立中文目录解压，单独准备相同 raylib 依赖后重新编译、回归和窗口冒烟均通过。八份继承接口/公式文件除行尾及末尾空行外与基线一致。
+- 持续验证：.github/workflows/core.yml 增加 Linux 第一阶段核心回归与 Windows 第一阶段构建/回归步骤；远端执行结果未在此条记录时确认。未声称本机编译结果代表异机验收。
+- 收尾：四张第一阶段结果截图移至 deliverables/screens/stage1/。核对绝对路径、归属和无重解析点后，清除本轮创建的根 build/ 与 stage1/build/（报告渲染、独立解压依赖、日志、测试档、测试程序），保留源码、必要生成/打包脚本、原型运行资源、两个版本的程序及用户原件。本轮修改将在 main 提交并推送，最终同步状态另以 Git 核查为准；成员信息、个人思考确认、提交包正式命名和异机试玩仍待完成。
