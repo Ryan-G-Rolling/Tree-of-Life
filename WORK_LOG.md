@@ -1624,3 +1624,15 @@ evolve 改成 era）；make test 29 组 130,943 项 + 36 接线 + 集成 + 60 �
 
 ## 2026-12-13 Codex · 恢复初版同步
 按用户要求调整 .gitignore、AGENTS.md 和 README.md，将 stage1/ 与 final/ 并列纳入 main。课程资料、交付物和本地日志继续排除。初版 40 个文件与 f8a7521 前一致，核心测试和 git diff --cached --check 通过。此次提交同步至 origin/main，推送结果见本地日志。
+
+## 2026-12-13 · WorkBuddy · 同步 origin/main 21 个提交（final/ 与 stage1/ 拆分）
+
+- 执行者：WorkBuddy（本机 Git Bash + MinGW-w64 GCC 16.2.0）。起因：用户要求查看 GitHub 更新并同步。
+- 同步前状态：本地 main 4786cf9 干净，落后 origin/main 21 个提交（0 ahead），属可安全快进。远端同期删除了旧分支 b-rules-v8。
+- 快进结果：`git pull --ff-only` 从 4786cf9 到 4ebde04。本轮以外的内容改动全部来自远端，本机未产生源码修改。
+- 远端变化要点：`final/` 收纳完整正式版工程（原根目录 src/include/data/tests/tools/Makefile/build 脚本整体迁入），`stage1/` 新增独立第一阶段原型（含 PROVENANCE/VALIDATION）；根目录只留 AGENTS.md、README.md、WORK_LOG.md、.github；4K 截图与旧报告生成器、tree-of-life-b 网页报告整体移出或删除。功能层面包含 v28 环境天气层（39 事件按 8 危机族 + 11 正面族分派配色与天气徽）、星图树状视图与连线避让、交互音效 3→14、BGM 32 秒无缝循环、危机与新阶段/新物种四层音效、开始界面与三槽存档/共享生涯/设置（091d4f9）、Windows GUI 交付与图标版本元数据（e7d2e74）、界面文案中文化与商店扩张卡/产率信息修复（b448a62）、存档异常页与设置页按钮宽度修正（7eda44a）。
+- 本机构建环境补充：`final/build.ps1` 与 Makefile 默认在 `final/.local/deps/` 找 raylib，本机依赖仍放在仓库根 `.local/deps/`。已将其复制为 `final/.local/deps/raylib-5.5_win64_mingw-w64`（5.8 MB，被 `.local/` 规则忽略，不入库），并从系统 Deng.ttf 生成 `final/assets/fonts/ui_zh.ttf`（忽略）。未改构建脚本。
+- 已知构建坑（未修代码，仅记录）：Makefile 的 `$(wildcard $(RAYLIB_DIR)/include/raylib.h)` 在本机含空格的绝对路径（`D:/Trae CN/...`）下判定失败，导致 `INC` 不回退包含 raylib 头；改用 `final/.local/deps` 相对路径后正常。新机器首次运行 build.ps1 会自动下载到该相对路径，故不构成阻塞。
+- 验证（在 `final/` 内）：`mingw32-make all` 零 warning / 零 error，产出 treeoflife.exe 与 PlayTreeOfLife.exe；`make test` 核心 29 组 130,943 项 0 失败、36 项接线、真实 A+B 集成、60 分钟固定策略、gameplay、codex（264 物种 / 282 突变）全过；test-ui 25 次点击、test-layout（含三情报页签、198 末端成就、18 页导航）、test-sfx 15 个音频 0 失败、test-app（槽位/生涯/暂停/设置/中文路径/备份/损坏/失败保存/导入）全过。未运行本机 sanitizer、未重跑 1000 种子验收，未做真实窗口与听感验收。
+- 收尾清理：删除旧布局遗留的根目录 `build/`（55 MB 旧对象）、根目录 `treeoflife.exe`（v27 旧程序，易被误当当前版本双击）、本轮 `final/build/`（11 MB 构建对象，已验收）。保留用户存档 `saves/`、根 `deliverables/` 旧交付与说明、根 `assets/fonts/ui_zh.ttf`、`tools/reports/` 既有实测 CSV，以及可重新生成的根目录 shot_*.png 旧调试截图（未删，仍占约 60 MB）。
+- 未完成：根目录 26 张 shot_*.png 旧截图与 `.trae-html-share-packages/` 未清理，等用户确认；未在 final/ 下生成新的 deliverables 交付包（本轮只验证可构建）。
