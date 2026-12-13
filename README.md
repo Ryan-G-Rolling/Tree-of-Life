@@ -7,4 +7,6 @@ C11 / raylib 生物进化增量游戏，正式工程位于 [final/](final/README
 - 在 `final/` 中运行 `build.ps1` 构建；详细使用方式见该目录的 README。
 - 构建交付物与玩家存档不提交 Git，持续开发记录见 [WORK_LOG.md](WORK_LOG.md)。
 
-本仓库仅同步正式游戏及其开发、测试和构建资料。
+## 第一阶段原型
+
+[stage1/](stage1/README.md) 是独立的早期版本。在 Windows 下进入 `stage1/` 运行 `.\build.ps1`，再启动 `TreeOfLife-Stage1.exe`。两版存档互相独立。
