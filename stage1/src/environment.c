@@ -132,15 +132,12 @@ double environment_multiplier_for_slot(const GameState *game, int species_slot)
                                        environment_difficulty(environment_id));
     if (multiplier < 1.0) {
         multiplier = 1.0 - (1.0 - multiplier) * legacy_negative_multiplier_scale(&game->legacy);
-        /* 第十一轮：危机期间再压低劣势方产率，让“事件中还靠复利上涨”不再无代价。
-         * 只作用于被压制的一方（<1.0），适应良好的物种不受额外惩罚。 */
         if (environment_damage_per_second(environment_id) > 0.0) {
             multiplier *= CRISIS_EVENT_PRODUCTION_SCALE;
         }
     } else if (multiplier > 1.0) {
         multiplier = 1.0 + (multiplier - 1.0) * legacy_positive_multiplier_scale(&game->legacy);
     }
-    /* v8 P0-16：Meteor 的威慑改为事件期间全面减产，而非一次性人口抽签 */
     if (environment_id == ENV_METEOR_IMPACT) {
         multiplier *= METEOR_PRODUCTION_SCALE;
     }

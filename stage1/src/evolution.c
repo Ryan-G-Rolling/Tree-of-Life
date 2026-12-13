@@ -965,7 +965,6 @@ ActionCode evolution_apply_mutation(GameState *game, int species_slot, int mutat
     if (game->run.dna < cost) {
         return ACTION_NOT_ENOUGH_DNA;
     }
-    /* 第十五轮：阶段 8 起的高阶突变额外收 ATP */
     double atp_cost = evolution_mutation_atp_cost(game, mutation_id);
     if (game->run.atp < atp_cost) {
         return ACTION_NOT_ENOUGH_ATP;
@@ -1472,9 +1471,7 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
         mutation_growth += mutation->growth_bonus * bonus_scale;
         mutation_knowledge += evolution_mutation_knowledge_bonus(id);
     }
-
     const RunState *run = &game->run;
-    /* v10 P0-23：单轮升级收益收一次平方根——等级数字回到 18–26，倍率可读 */
     double run_metabolism = 1.0 + RUN_METABOLISM_BONUS_PER_LEVEL *
                             sqrt((double)run->run_upgrade_levels[UPGRADE_METABOLISM]);
     double run_reproduction = 1.0 + RUN_REPRODUCTION_BONUS_PER_LEVEL *
@@ -1489,13 +1486,11 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
     double diversity = slot_has_synergy(game, species_slot) ? legacy_synergy_multiplier(&game->legacy)
                                                            : 1.0;
     double production = legacy_production_multiplier(&game->legacy);
-    /* 第十六轮：洞见（每级 +2%）与限时增益共同放大四类资源产率 */
     double insight_buff = evolution_insight_multiplier(game) * buffs_production_multiplier(game);
     double environment = environment_multiplier_for_slot(game, species_slot);
     double population_scale = species->population / 10.0;
     double dna_scale = pow(population_scale, DNA_POPULATION_EXPONENT);
 
-    /* 可玩性扩展：突变共振 + 物种基石 + 生态韧性 */
     double syn_atp = 1.0;
     double syn_biomass = 1.0;
     double syn_dna = 1.0;
@@ -1505,7 +1500,6 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
                               &syn_growth, 0);
 
     const SpeciesKeystone *keystone = species_keystone(species->species_id);
-    /* v14 E10：支线基石加成减半，避免新加的方向卡物种比主线更划算。 */
     double key_scale = (species->species_id >= SPECIES_V14_P1_0
                         && !species_is_mainline(species->species_id)) ? 0.5 : 1.0;
     double key_atp = keystone ? 1.0 + keystone->atp_bonus * key_scale : 1.0;
@@ -1527,10 +1521,7 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
 
     rates.environment_multiplier = environment;
     rates.synergy_active = diversity > 1.0;
-    /* v10：每阶段收入压缩。价格按产率计价，所以压缩不改变节奏，
-     * 只把后期 ATP / 生物量 / 理念的绝对量级收进验收带宽。DNA 不压缩。 */
     double phase_compress = pow(PHASE_RATE_COMPRESSION, (double)species_phase(species->species_id));
-    /* 第九轮：子升级乘算该物种全部产率；阶段 >= 6 的物种产出理念 */
     double sub = evolution_sub_upgrade_multiplier(game, species_slot);
     rates.atp_per_second = def->base_atp * population_scale * run_metabolism *
                            (1.0 + mutation_atp) * environment * permanent_atp * diversity *
@@ -1540,11 +1531,8 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
                                diversity * production * eco_biomass * sub * insight_buff *
                                phase_compress;
     double knowledge_scale = pow(population_scale, KNOWLEDGE_POPULATION_EXPONENT);
-    /* 阶段 0–1 的 DNA 产出 ×1.40（EARLY_DNA_BONUS），缓解开局饥饿 */
     double early_dna = species_phase(species->species_id) <= EARLY_DNA_MAX_PHASE ? EARLY_DNA_BONUS
                                                                                : 1.0;
-    /* v10：DNA 起手斜坡。首突变验收要 35–60 s，但纪元 1 要跑到阶段 8 又需要
-     * 足够的 DNA 总量；用 0→120 s 的斜坡同时满足两者（0.33× 起，120 s 后满额）。 */
     double dna_ramp = DNA_RAMP_START +
                       (1.0 - DNA_RAMP_START) * fmin(1.0, run->elapsed_time / DNA_RAMP_SECONDS);
     rates.dna_per_second = def->base_dna * dna_scale * DNA_INCOME_SCALE * dna_ramp * run_genome *
@@ -1586,8 +1574,6 @@ SpeciesRates evolution_calculate_species_rates(const GameState *game, int specie
     }
 
     rates.population_delta_per_second = positive_growth - event_loss;
-    /* v27 方案 2a：资源封锁只乘四类产出，不进入上面的伤害公式，
-     * 否则 environment 变低会同时抬高 (2 - environment) 的伤害，形成双重惩罚。 */
     double production_scale = environment_production_scale(run->current_environment_id);
     if (production_scale != 1.0) {
         rates.atp_per_second *= production_scale;
